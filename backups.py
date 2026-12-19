@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import importer
+import transfer
 import security
 import songkeys
 import storage
@@ -72,10 +73,13 @@ def restore(upload: Any, password: str = "", skip_logins: bool = False) -> list[
         os.chmod(stage, 0o600)
         lost = _prepare(stage, password, skip_logins)
         importer.stop()
+        transfer.stop()
         importer.wait(60)
-        if importer.working():
-            raise BackupError("An import is still finishing. Wait a moment and try again.")
+        transfer.wait(60)
+        if importer.working() or transfer.working():
+            raise BackupError("An import or transfer is still finishing. Wait a moment and try again.")
         _swap(stage)
+        transfer.pause_all()
         shutil.rmtree(storage.DB_PATH.parent / "imports", ignore_errors=True)
         return lost
     finally:

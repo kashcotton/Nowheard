@@ -24,6 +24,7 @@ PAGES = {
     "insights": "/insights",
     "library": "/library",
     "blends": "/blends",
+    "transfer": "/transfer",
     "pipeline": "/pipeline",
     "setup": "/setup",
     "settings": "/settings",
@@ -31,7 +32,7 @@ PAGES = {
     "account": "/account",
 }
 
-ROUTES = ["/scrobbles", "/move", "/replay", "/insights", "/library", "/blends", "/pipeline", "/setup", "/settings", "/logs", "/account", "/logout"]
+ROUTES = ["/scrobbles", "/move", "/replay", "/insights", "/library", "/blends", "/transfer", "/pipeline", "/setup", "/settings", "/logs", "/account", "/logout"]
 
 SONGS = [
     ("Nights", "Frank Ocean", "Blonde", 307, 9),

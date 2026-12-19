@@ -315,6 +315,100 @@
     return jsonResp({ ok: true, removed });
   }
 
+  const TRANSFER_KEY = 'nowheard_demo_transfers_v1';
+  let transfers = (() => { try { return JSON.parse(sessionStorage.getItem(TRANSFER_KEY)) || []; } catch (_) { return []; } })();
+
+  function transferApi(p, method, body, u) {
+    const fail = (error, status = 400) => jsonResp({ ok: false, error }, status);
+    const services = [
+      { key: 'spotify', name: 'Spotify', reads: true, writes: true, likes: 'Liked Songs', connected: true, lists: true },
+      { key: 'apple_music', name: 'Apple Music', reads: true, writes: true, likes: 'Library', connected: true, lists: true },
+      { key: 'ytmusic', name: 'YouTube Music', reads: true, writes: true, likes: 'Liked Music', connected: true, lists: true, signs_in: true },
+      { key: 'tidal', name: 'TIDAL', reads: true, writes: true, likes: 'My Tracks', connected: true, lists: true, signs_in: true },
+      { key: 'deezer', name: 'Deezer', reads: true, writes: false, likes: '', connected: true, lists: false },
+      { key: 'soundcloud', name: 'SoundCloud', reads: true, writes: false, likes: '', connected: true, lists: false },
+      { key: 'file', name: 'File', reads: true, writes: true, likes: '', connected: true, lists: false },
+    ];
+    const nameOf = (k) => services.find(s => s.key === k).name;
+    const store = () => { try { sessionStorage.setItem(TRANSFER_KEY, JSON.stringify(transfers)); } catch (_) {} };
+    const count = (t) => {
+      const c = { new: 0, ready: 0, check: 0, missing: 0, skipped: 0, added: 0, total: t.songs.length };
+      t.songs.forEach(s => { c[s.state] += 1; });
+      return c;
+    };
+    const show = (t) => ({ id: t.id, source: t.source, dest: t.dest, status: t.status, note: '', error: '', sync: t.sync || 0, synced_at: t.synced_at || 0, can_sync: !['file', 'soundcloud'].includes(t.source) && t.dest !== 'file', created_at: t.created_at, updated_at: t.created_at, source_name: nameOf(t.source), dest_name: nameOf(t.dest), counts: count(t), lists: t.lists.map((l, i) => ({ ...l, id: i + 1, total: t.songs.filter(s => s.list === i).length, added: t.songs.filter(s => s.list === i && s.state === 'added').length })) });
+    const choice = (tr, i) => ({ id: 'demo' + i, title: tr.track, artist: tr.artist, album: tr.album, artwork: tr.artwork.startsWith('https://') ? tr.artwork : '', duration: tr.dur, isrc: tr.isrc, url: '' });
+    const pool = state.tracks.map(choice);
+    const [, , , ref, what, sub] = p.split('/');
+    if (ref === 'connect') return fail('Connecting accounts is turned off in the demo.');
+    if (p === '/api/transfer' && method === 'GET') return jsonResp({ ok: true, services, items: transfers.map(show) });
+    if (ref === 'lists') {
+      const likes = { spotify: 'Liked Songs', apple_music: 'Library Songs', ytmusic: 'Liked Music', tidal: 'My Tracks' }[what];
+      return jsonResp({ ok: true, items: [{ id: 'likes', kind: 'likes', name: likes, count: 8, cover: '' }].concat(['Late Night Drive', 'Sunday Morning', 'Gym', 'Road Trip 2025'].map((name, i) => ({ id: 'l' + i, kind: 'playlist', name, count: 8, cover: pool[i].artwork }))) });
+    }
+    if (p === '/api/transfer') {
+      const picked = body.lists && body.lists.length ? body.lists : [{ name: body.soundcloud ? (body.soundcloud.kind === 'likes' ? 'SoundCloud Likes' : 'SoundCloud Playlist') : body.name || 'Demo Playlist', kind: body.soundcloud ? body.soundcloud.kind : 'playlist', cover: '' }];
+      const songs = [];
+      picked.forEach((l, list) => pool.forEach((c, i) => songs.push({ id: songs.length + 1, list, title: c.title, artist: c.artist, album: c.album, duration: c.duration, artwork: c.artwork, state: 'new', picked: null, choices: i === 3 ? [{ ...pool[3], id: 'demoLive', title: 'Redbone (Live)', album: 'Live Session' }, pool[3]] : i === 6 ? [pool[5], pool[7]] : [c] })));
+      const likesTo = services.find(s => s.key === body.dest).likes && body.likes_to === 'likes';
+      const t = { id: (transfers[0] ? transfers[0].id : 0) + 1, source: body.link ? (/deezer/i.test(body.link) ? 'deezer' : /apple/i.test(body.link) ? 'apple_music' : /youtube/i.test(body.link) ? 'ytmusic' : /tidal/i.test(body.link) ? 'tidal' : 'spotify') : body.source, dest: body.dest, status: 'matching', created_at: Math.floor(Date.now() / 1000), lists: picked.map(l => ({ name: l.name, kind: l.kind, cover: l.cover || '', target: l.kind === 'likes' && likesTo ? 'likes' : 'playlist', dest_url: '', notice: '' })), songs };
+      if (t.source === t.dest) return fail('Choose two different services.');
+      if (t.dest === 'file') { t.status = 'done'; t.songs.forEach(s => { s.state = 'added'; }); }
+      transfers.unshift(t);
+      store();
+      return jsonResp({ ok: true, id: t.id });
+    }
+    const t = transfers.find(x => x.id === Number(ref));
+    if (!t) return fail('That transfer no longer exists.', 404);
+    if (method === 'DELETE') { transfers = transfers.filter(x => x !== t); store(); return jsonResp({ ok: true }); }
+    const place = (s, i) => { const k = i % pool.length; s.state = k === 3 ? 'check' : k === 6 ? 'missing' : 'ready'; if (s.state === 'ready') s.picked = s.choices[0]; };
+    if (!what) {
+      const size = Math.max(3, Math.ceil(t.songs.length / 5));
+      if (t.status === 'matching') {
+        t.songs.map((s, i) => [s, i]).filter(([s]) => s.state === 'new').slice(0, size).forEach(([s, i]) => place(s, i));
+        if (!count(t).new) t.status = 'review';
+      } else if (t.status === 'adding') {
+        t.songs.filter(s => s.state === 'ready').slice(0, size).forEach(s => { s.state = 'added'; });
+        if (!count(t).ready) t.status = 'done';
+      } else if (t.status === 'syncing') {
+        t.seen = !t.seen;
+        if (!t.seen) t.status = 'done';
+      }
+      store();
+      return jsonResp({ ok: true, item: show(t) });
+    }
+    if (what === 'search') {
+      const words = (u.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
+      return jsonResp({ ok: true, items: pool.filter(c => words.some(w => w.length > 2 && `${c.title} ${c.artist}`.toLowerCase().includes(w))) });
+    }
+    if (what === 'songs' && method === 'GET') {
+      const hits = t.songs.filter(s => s.state === u.searchParams.get('state'));
+      const at = Number(u.searchParams.get('offset') || 0);
+      return jsonResp({ ok: true, items: hits.slice(at, at + 50), total: hits.length });
+    }
+    if (what === 'songs') {
+      const s = t.songs.find(x => x.id === Number(sub));
+      if (body.action === 'pick') Object.assign(s, { state: 'ready', picked: body.choice });
+      if (body.action === 'skip') Object.assign(s, { state: 'skipped', picked: null });
+      if (body.action === 'undo') s.state = 'check';
+    }
+    if (what === 'all') t.songs.forEach(s => {
+      if (body.action === 'skip' && s.state === body.state) s.state = 'skipped';
+      if (body.action === 'suggested' && s.state === 'check') Object.assign(s, { state: 'ready', picked: s.choices[0] });
+    });
+    if (what === 'lists') t.lists[Number(sub) - 1].name = body.name;
+    if (what === 'sync') {
+      if ('on' in body) t.sync = body.on ? 1 : 0;
+      else t.status = 'syncing';
+      t.synced_at = Math.floor(Date.now() / 1000);
+    }
+    if (what === 'stop') t.status = 'paused';
+    if (what === 'resume') t.status = count(t).new ? 'matching' : 'adding';
+    if (what === 'add') t.status = 'adding';
+    store();
+    return jsonResp({ ok: true, counts: count(t) });
+  }
+
   function oldPlays(count, from) {
     const pool = plays.slice(0, 40);
     const base = Date.UTC(2021, 5, 1) / 1000;
@@ -447,6 +541,7 @@
       savePlays();
       return jsonResp({ ok: true });
     }
+    if (p.startsWith('/api/transfer')) return transferApi(p, method, body, u);
     if (p.startsWith('/api/import')) return importApi(p, method, body, init);
     if (p === '/api/preview') return jsonResp({ ok: false, url: '' });
     if (p === '/api/replay') {

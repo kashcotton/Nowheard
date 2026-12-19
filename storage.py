@@ -401,6 +401,65 @@ def db_init() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS transfers (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                source     TEXT NOT NULL,
+                dest       TEXT NOT NULL,
+                status     TEXT NOT NULL,
+                stage      TEXT NOT NULL,
+                note       TEXT NOT NULL DEFAULT '',
+                error      TEXT NOT NULL DEFAULT '',
+                sync       INTEGER NOT NULL DEFAULT 0,
+                auto       INTEGER NOT NULL DEFAULT 0,
+                synced_at  INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS transfer_lists (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                transfer_id INTEGER NOT NULL,
+                position    INTEGER NOT NULL,
+                source_ref  TEXT NOT NULL DEFAULT '',
+                kind        TEXT NOT NULL DEFAULT 'playlist',
+                name        TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                cover       TEXT NOT NULL DEFAULT '',
+                target      TEXT NOT NULL DEFAULT 'playlist',
+                dest_ref    TEXT NOT NULL DEFAULT '',
+                dest_url    TEXT NOT NULL DEFAULT '',
+                notice      TEXT NOT NULL DEFAULT '',
+                is_read     INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS transfer_songs (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                transfer_id INTEGER NOT NULL,
+                list_id     INTEGER NOT NULL,
+                position    INTEGER NOT NULL,
+                title       TEXT NOT NULL,
+                artist      TEXT NOT NULL DEFAULT '',
+                album       TEXT NOT NULL DEFAULT '',
+                isrc        TEXT NOT NULL DEFAULT '',
+                duration    INTEGER NOT NULL DEFAULT 0,
+                artwork     TEXT NOT NULL DEFAULT '',
+                source_ref  TEXT NOT NULL DEFAULT '',
+                state       TEXT NOT NULL DEFAULT 'new',
+                picked      TEXT NOT NULL DEFAULT 'null',
+                choices     TEXT NOT NULL DEFAULT '[]'
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_transfer_songs_state ON transfer_songs(transfer_id, state)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_transfer_songs_list ON transfer_songs(list_id, position)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_time ON plays(played_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_norm ON plays(norm_key, played_at)")
         conn.execute(

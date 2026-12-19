@@ -26,6 +26,8 @@ SENSITIVE_KEYS = frozenset(
         "lastfm_api_secret",
         "lastfm_session_key",
         "listenbrainz_token",
+        "ytmusic_cookie",
+        "tidal_tokens",
         "webhook_token",
         "badge_token",
         "notify_webhook_url",

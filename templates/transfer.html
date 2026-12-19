@@ -1,0 +1,603 @@
+{% extends "base.html" %}
+{% block title %}Transfer — {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="max-w-[760px] mx-auto space-y-8">
+  <header>
+    <h1 class="large-title">Transfer</h1>
+    <p class="subhead mt-1">Move playlists and liked songs from one music service to another. Nothing is removed from where they came from.</p>
+  </header>
+
+  <div id="job" class="space-y-6"></div>
+
+  <div id="new" class="hidden space-y-8">
+    <section class="card p-5 space-y-5">
+      <div class="grid sm:grid-cols-[1fr_auto_1fr] gap-4 items-end">
+        <div><h2 id="from-title" class="text-[17px] font-semibold mb-2">From</h2><div id="from" class="space-y-2" role="radiogroup" aria-labelledby="from-title"></div></div>
+        <button type="button" id="swap" class="btn-secondary self-center justify-self-center" aria-label="Swap from and to"><span aria-hidden="true">⇄</span></button>
+        <div class="self-start"><h2 id="to-title" class="text-[17px] font-semibold mb-2">To</h2><div id="to" class="space-y-2" role="radiogroup" aria-labelledby="to-title"></div></div>
+      </div>
+    </section>
+    <section id="pick" aria-live="polite"></section>
+  </div>
+
+  <section id="past" class="hidden" aria-labelledby="past-title">
+    <h2 id="past-title" class="title-2 mb-3">Past Transfers</h2>
+    <div id="past-list" class="list"></div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const { esc, number, json, toast, ask, clock } = NH;
+const plural = (n, one, many) => `${number(n)} ${n === 1 ? one : many || one + 's'}`;
+const ACTIVE = ['syncing', 'reading', 'matching', 'adding'];
+const TIDAL_BACK = {{ tidal_back | tojson }};
+const TIDAL_ID = {{ tidal_client_id | tojson }};
+const TABS = [['check', 'Needs a Look'], ['missing', 'Not Found'], ['ready', 'Ready'], ['skipped', 'Skipped'], ['added', 'Added']];
+let services = [];
+let jobs = [];
+let from = '';
+let to = '';
+let lists = [];
+let chosen = new Set();
+let current = null;
+let tab = '';
+let rows = [];
+let total = 0;
+let drawn = '';
+let timer = null;
+
+const named = (key) => services.find((s) => s.key === key) || {};
+const picture = (src, cls = 'w-12 h-12 rounded-[8px]') => (String(src || '').startsWith('https://') ? `<img src="${esc(src)}" alt="" loading="lazy" class="${cls} object-cover bg-fill shrink-0">` : `<span class="${cls} bg-fill shrink-0 flex items-center justify-center text-ink-3" aria-hidden="true">♪</span>`);
+
+function fail(d) {
+  toast(d.error || 'That didn’t work. Try again.', false);
+}
+
+function tiles(side) {
+  const usable = services.filter((s) => (side === 'from' ? s.reads : s.writes));
+  const value = side === 'from' ? from : to;
+  $(side).innerHTML = usable.map((s) => {
+    const state = s.key === 'file' ? (side === 'from' ? 'CSV, text, or a pasted list' : 'Download as CSV') : s.key === 'deezer' ? 'Public links' : s.key === 'soundcloud' ? 'Playlist links and Likes' : s.connected ? 'Connected' : side === 'from' && s.key !== 'tidal' ? 'Links only until connected' : 'Not connected';
+    const off = side === 'to' && !s.connected && !s.signs_in;
+    return `<label class="flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] bg-fill ${off ? 'opacity-50' : 'cursor-pointer'} has-[:checked]:ring-2 has-[:checked]:ring-accent"><input type="radio" name="${side}" value="${s.key}" class="accent-accent" ${value === s.key ? 'checked' : ''} ${off ? 'disabled' : ''}><span class="min-w-0"><span class="block font-medium">${esc(s.name)}</span><span class="block text-[13px] text-ink-2">${state}</span></span></label>`;
+  }).join('');
+}
+
+function choose(nextFrom, nextTo) {
+  const open = (key) => named(key).writes && (named(key).connected || (key === nextTo && named(key).signs_in));
+  from = nextFrom;
+  to = nextTo;
+  if (!open(to) || to === from) to = (services.find((s) => s.key !== from && open(s.key) && s.key !== 'file') || services.find((s) => s.key !== from && open(s.key)) || {}).key || '';
+  tiles('from');
+  tiles('to');
+  drawPick();
+}
+
+const connectCard = (s) => (s.key === 'tidal' ? `<form id="tidal-form" class="card p-5 space-y-4"><div><h2 class="title-2">Connect TIDAL</h2><p class="text-[15px] text-ink-2 mt-1">TIDAL asks you to make a free key once. It takes about two minutes.</p></div>
+  <ol class="pl-5 list-decimal space-y-2 text-[15px] text-ink-2">
+    <li>Sign in at <a class="text-accent" href="https://developer.tidal.com/dashboard" target="_blank" rel="noopener">TIDAL's developer page</a> and create an app. Any name works.</li>
+    <li>In the app's settings, add this redirect address: <code class="block mt-1 px-3 py-2 rounded-[8px] bg-fill text-ink text-[13px] break-all select-all">${esc(TIDAL_BACK)}</code></li>
+    <li>Turn on these permissions: <strong class="text-ink">user.read</strong>, <strong class="text-ink">search.read</strong>, <strong class="text-ink">playlists.read</strong>, <strong class="text-ink">playlists.write</strong>, <strong class="text-ink">collection.read</strong>, and <strong class="text-ink">collection.write</strong>.</li>
+    <li>Copy the Client ID and paste it here.</li></ol>
+  <label class="block text-[13px] text-ink-2">Client ID<input id="tidal-id" class="field mt-1 font-mono" value="${esc(TIDAL_ID)}" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+  <button class="btn-accent">Sign In with TIDAL</button></form>` : `<form id="yt-form" class="card p-5 space-y-4"><div><h2 class="title-2">Connect YouTube Music</h2><p class="text-[15px] text-ink-2 mt-1">YouTube Music has no sign-in for other apps, so you copy yours from a computer browser.</p></div>
+  <ol class="pl-5 list-decimal space-y-2 text-[15px] text-ink-2">
+    <li>Open <a class="text-accent" href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com</a> in Chrome or Edge and sign in.</li>
+    <li>Press F12 (on a Mac, Option+Command+I) and choose the <strong class="text-ink">Network</strong> tab.</li>
+    <li>Click <strong class="text-ink">Library</strong> in YouTube Music, then type <strong class="text-ink">browse</strong> in the Network tab's filter box.</li>
+    <li>Right-click a <strong class="text-ink">browse</strong> line, choose <strong class="text-ink">Copy</strong>, then <strong class="text-ink">Copy as cURL</strong>, and paste it here.</li></ol>
+  <label class="block text-[13px] text-ink-2">Your sign-in<textarea id="yt-sign-in" rows="4" class="field mt-1 font-mono !text-[13px]" autocomplete="off" spellcheck="false" required></textarea></label>
+  <p class="text-[13px] text-ink-2">This works like your password, so only paste it here. It's stored encrypted on your server. This isn't an official YouTube connection, so you may need to do it again now and then.</p>
+  <button class="btn-accent">Connect</button></form>`);
+
+const linkForm = (names) => `<form id="link-form" class="card p-5 space-y-3">
+  <label class="block text-[15px] font-semibold" for="link">Paste a playlist or album link</label>
+  <div class="flex flex-col sm:flex-row gap-3"><input id="link" type="url" required class="field flex-1" placeholder="https://" autocomplete="off"><button class="btn-accent">Continue</button></div>
+  <p class="text-[13px] text-ink-2">${names}</p></form>`;
+
+const SC_PLAYER = 'https://w.soundcloud.com';
+let scLikes = [];
+
+function scSection() {
+  const likes = named(to).likes;
+  return `<div class="space-y-4">
+    <form id="sc-form" class="card p-5 space-y-3">
+      <label class="block text-[17px] font-semibold" for="sc-link">A playlist or album</label>
+      <div class="flex flex-col sm:flex-row gap-3"><input id="sc-link" type="url" required class="field flex-1" placeholder="https://soundcloud.com/name/sets/playlist" autocomplete="off"><button class="btn-accent">Continue</button></div>
+      <p class="text-[13px] text-ink-2">No sign-in needed. For a private playlist, use its private link from SoundCloud's Share button.</p>
+      <p id="sc-status" role="status" class="hidden text-[15px]"></p>
+      <div id="sc-player" class="hidden h-[166px] overflow-hidden rounded-[12px] bg-fill"></div>
+    </form>
+    <form id="sc-likes-form" class="card p-5 space-y-4">
+      <h2 class="text-[17px] font-semibold">Your Likes</h2>
+      <ol class="pl-5 list-decimal space-y-2 text-[15px] text-ink-2">
+        <li>On a computer, open <a class="text-accent" href="https://soundcloud.com/you/likes" target="_blank" rel="noopener">your SoundCloud Likes</a>.</li>
+        <li>Scroll down until all your songs have loaded.</li>
+        <li>Press Ctrl+A, then Ctrl+C. On a Mac, use Command.</li>
+        <li>Click the box below and paste.</li></ol>
+      <label class="block text-[13px] text-ink-2">Your Likes page<textarea id="sc-paste" rows="3" class="field mt-1" placeholder="Paste here" autocomplete="off" spellcheck="false"></textarea></label>
+      ${likes ? `<label class="block text-[13px] text-ink-2">Add them to<select id="sc-likes-to" class="field mt-1"><option value="playlist">A new playlist</option><option value="likes">${esc(named(to).name)} ${esc(likes)}</option></select></label>` : ''}
+      <button class="btn-accent" disabled>Continue</button>
+    </form></div>`;
+}
+
+function scAddress(raw) {
+  let u;
+  try { u = new URL(raw.trim()); } catch (_) { return ''; }
+  if (!/^((www|m)\.)?soundcloud\.com$/.test(u.hostname)) return '';
+  const parts = u.pathname.split('/').filter(Boolean);
+  const taken = ['you', 'discover', 'search', 'stream', 'charts', 'tags', 'likes'];
+  if (parts.length < 2 || taken.includes(parts[0])) return '';
+  if (parts[1] === 'sets' ? parts.length < 3 : ['likes', 'tracks', 'albums', 'reposts', 'popular-tracks', 'followers', 'following'].includes(parts[1])) return '';
+  return 'https://soundcloud.com/' + parts.join('/');
+}
+
+function scSong(s) {
+  const p = s.publisher_metadata || {};
+  return { title: s.title, artist: p.artist || '', uploader: (s.user || {}).username || '', album: p.album_title || '', isrc: p.isrc || '', duration: Math.round((s.full_duration || s.duration || 0) / 1000), artwork: s.artwork_url || '', url: s.permalink_url || '' };
+}
+
+function readSoundCloud(address, box, progress) {
+  return new Promise((resolve, reject) => {
+    const frame = document.createElement('iframe');
+    frame.title = 'SoundCloud player';
+    frame.className = 'w-full border-0 block';
+    frame.style.height = '450px';
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    frame.src = `${SC_PLAYER}/player/?auto_play=false&visual=false&url=${encodeURIComponent(address)}`;
+    const started = Date.now();
+    let moved = Date.now();
+    let best = -1;
+    let songs = [];
+    const finish = (error) => {
+      clearInterval(ticker);
+      window.removeEventListener('message', hear);
+      frame.remove();
+      if (error) reject(new Error(error));
+      else resolve({ songs: songs.filter((s) => s.title).map(scSong), missed: songs.filter((s) => !s.title).length });
+    };
+    const hear = (e) => {
+      if (e.source !== frame.contentWindow || e.origin !== SC_PLAYER) return;
+      let m;
+      try { m = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (_) { return; }
+      if (!m || m.method !== 'getSounds' || !Array.isArray(m.value) || !m.value.length) return;
+      songs = m.value;
+      const known = songs.filter((s) => s.title).length;
+      if (known > best) { best = known; moved = Date.now(); progress(known, songs.length); }
+      frame.style.height = `${300 + songs.length * 40}px`;
+      if (known === songs.length) finish();
+    };
+    const ticker = setInterval(() => {
+      if (!frame.isConnected) return finish('Reading from SoundCloud was stopped.');
+      if (best > 0 && Date.now() - moved > 8000) return finish();
+      if (best <= 0 && Date.now() - started > 15000) return finish('SoundCloud didn’t share any songs. Check the link, and use the private link if the playlist is private.');
+      frame.contentWindow.postMessage(JSON.stringify({ method: 'getSounds', value: null }), SC_PLAYER);
+    }, 300);
+    window.addEventListener('message', hear);
+    box.replaceChildren(frame);
+  });
+}
+
+function readLikes(html) {
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  const people = {};
+  const found = new Map();
+  for (const a of page.querySelectorAll('a[href]')) {
+    let u;
+    try { u = new URL(a.getAttribute('href'), 'https://soundcloud.com'); } catch (_) { continue; }
+    if (!/(^|\.)soundcloud\.com$/.test(u.hostname)) continue;
+    const parts = u.pathname.split('/').filter(Boolean);
+    const text = a.textContent.replace(/\s+/g, ' ').trim();
+    if (!text || text.startsWith('Current track:')) continue;
+    if (parts.length === 1 && !people[parts[0]]) people[parts[0]] = text;
+    const song = parts.length === 2 || (parts.length === 3 && parts[2].startsWith('s-'));
+    if (!song || ['you', 'tags', 'search', 'charts', 'pages', 'discover', 'terms-of-use'].includes(parts[0])) continue;
+    if (['sets', 'likes', 'tracks', 'albums', 'reposts', 'comments', 'followers', 'following', 'popular-tracks', 'spotlight'].includes(parts[1])) continue;
+    const key = parts.join('/');
+    const nested = u.searchParams.has('in');
+    if (found.has(key) && (nested || !found.get(key).nested)) continue;
+    found.delete(key);
+    found.set(key, { title: text, who: parts[0], nested, url: 'https://soundcloud.com/' + key });
+  }
+  const all = [...found.values()].filter((s) => people[s.who]);
+  const own = all.filter((s) => !s.nested);
+  return (own.length ? own : all).map((s) => ({ title: s.title, uploader: people[s.who], url: s.url }));
+}
+
+document.addEventListener('paste', (e) => {
+  if (e.target.id !== 'sc-paste') return;
+  e.preventDefault();
+  scLikes = readLikes(e.clipboardData.getData('text/html'));
+  const b = $('sc-likes-form').querySelector('button');
+  $('sc-paste').value = scLikes.length ? `${plural(scLikes.length, 'song')} found` : '';
+  b.disabled = !scLikes.length;
+  b.textContent = scLikes.length ? `Continue with ${plural(scLikes.length, 'Song')}` : 'Continue';
+  if (!scLikes.length) toast('No songs were found. Copy the whole Likes page from a computer browser, then paste again.', false);
+});
+
+async function drawPick() {
+  const s = named(from);
+  if (!to) {
+    $('pick').innerHTML = '<p class="card p-5 text-ink-2">Connect another service in <a class="text-accent" href="/settings">Settings</a> first.</p>';
+    return;
+  }
+  const missing = [named(to), s].find((x) => x.signs_in && !x.connected && (x.key === to || x.key !== 'ytmusic'));
+  if (missing) {
+    $('pick').innerHTML = connectCard(missing);
+    return;
+  }
+  if (from === 'soundcloud') {
+    scLikes = [];
+    $('pick').innerHTML = scSection();
+    return;
+  }
+  if (from === 'file') {
+    $('pick').innerHTML = `<form id="text-form" class="card p-5 space-y-4">
+      <label class="block p-6 text-center cursor-pointer rounded-[12px] border-2 border-dashed border-sep focus-within:border-accent" id="drop"><input id="file" type="file" accept=".csv,.tsv,.txt,.m3u,.m3u8" class="sr-only"><span class="block font-semibold">Choose a file or drop it here</span><span class="block text-[13px] text-ink-2 mt-1">CSV, text, or M3U. Exports from other transfer apps work too.</span></label>
+      <label class="block text-[13px] text-ink-2">Or paste your songs, one per line<textarea id="text" rows="6" class="field mt-1" placeholder="Frank Ocean - Nights&#10;SZA - Snooze"></textarea></label>
+      <label class="block text-[13px] text-ink-2">Playlist name<input id="text-name" class="field mt-1" maxlength="100" placeholder="My Songs"></label>
+      <button class="btn-accent">Continue</button></form>`;
+    return;
+  }
+  if (!s.lists || !s.connected) {
+    const hint = s.key === 'deezer' ? 'The playlist has to be public on Deezer.' : `Public links work without signing in. To see all your ${esc(s.name)} playlists here, <a class="text-accent" href="/settings">connect it in Settings</a>.`;
+    $('pick').innerHTML = linkForm(s.signs_in ? 'Public links work without signing in.' : hint) + (s.signs_in ? `<div class="mt-4">${connectCard(s)}</div>` : '');
+    return;
+  }
+  const wanted = from;
+  $('pick').innerHTML = `<p class="card p-8 text-center text-ink-2">Loading your ${esc(s.name)} playlists…</p>`;
+  const d = await json('/api/transfer/lists/' + from);
+  if (wanted !== from) return;
+  if (!d.ok) {
+    $('pick').innerHTML = `<div class="card p-5 space-y-3"><p role="alert">${esc(d.error || 'Your playlists couldn’t be loaded.')}</p><button type="button" class="btn-secondary" data-act="reload">Try Again</button></div><div class="mt-4">${linkForm('You can also use a link.')}</div>`;
+    return;
+  }
+  lists = d.items;
+  chosen = new Set();
+  $('pick').innerHTML = `<div class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="title-2">Choose What to Move</h2><button type="button" class="btn-plain" data-act="all">Select All</button></div>
+    ${lists.length > 8 ? '<input id="filter" type="search" class="field" placeholder="Search your playlists" aria-label="Search your playlists">' : ''}
+    <div id="lists" class="list max-h-[460px] overflow-y-auto"></div>
+    <div id="likes-to" class="hidden card p-4 flex flex-wrap items-center justify-between gap-3"><span id="likes-label" class="text-[15px]"></span><span class="segmented" role="group" aria-labelledby="likes-label"><button type="button" data-likes="likes" aria-pressed="true"></button><button type="button" data-likes="playlist" aria-pressed="false">A New Playlist</button></span></div>
+    <button type="button" class="btn-accent w-full !min-h-[48px]" data-act="create" disabled>Find Songs</button>
+    <details class="group"><summary class="btn-plain cursor-pointer list-none">Use a link instead</summary><div class="mt-3">${linkForm('Works with playlists other people share, too.')}</div></details>${s.signs_in ? `<p><button type="button" class="btn-plain" data-disconnect="${s.key}">Disconnect ${esc(s.name)}</button></p>` : ''}</div>`;
+  drawLists();
+}
+
+function drawLists() {
+  const q = ($('filter') ? $('filter').value : '').trim().toLowerCase();
+  const shown = lists.filter((l) => l.name.toLowerCase().includes(q));
+  $('lists').innerHTML = shown.map((l) => `<label class="row cursor-pointer">${picture(l.cover, 'w-11 h-11 rounded-[8px]')}<span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(l.name)}</span>${l.count == null ? '' : `<span class="block text-[13px] text-ink-2">${plural(l.count, 'song')}</span>`}</span><input type="checkbox" class="w-5 h-5 accent-accent" value="${esc(l.id)}" ${chosen.has(l.id) ? 'checked' : ''}></label>`).join('') || '<p class="p-6 text-center text-ink-2">No playlists match.</p>';
+  updateChosen();
+}
+
+function updateChosen() {
+  const b = document.querySelector('[data-act=create]');
+  if (!b) return;
+  b.disabled = !chosen.size;
+  b.textContent = chosen.size ? `Find Songs in ${plural(chosen.size, 'List')}` : 'Find Songs';
+  document.querySelector('[data-act=all]').textContent = chosen.size === lists.length ? 'Clear All' : 'Select All';
+  const likes = chosen.has('likes') && named(to).likes;
+  $('likes-to').classList.toggle('hidden', !likes);
+  if (likes) {
+    $('likes-label').textContent = `Put ${lists.find((l) => l.id === 'likes').name} in`;
+    document.querySelector('[data-likes=likes]').textContent = `${named(to).name} ${named(to).likes}`;
+  }
+}
+
+async function begin(body, button) {
+  if (button) button.disabled = true;
+  const d = await json('/api/transfer', { method: 'POST', body: { source: from, dest: to, ...body } });
+  if (button) button.disabled = false;
+  if (!d.ok) return fail(d);
+  await open(d.id);
+}
+
+async function open(id) {
+  current = id;
+  tab = '';
+  drawn = '';
+  $('new').classList.add('hidden');
+  await refresh();
+  $('job').scrollIntoView({ block: 'nearest' });
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  if (!current) return;
+  const id = current;
+  const d = await json('/api/transfer/' + id).catch(() => null);
+  if (id !== current) return;
+  if (d && !d.ok) { current = null; return home(); }
+  if (d) await drawJob(d.item);
+  if (!d || ACTIVE.includes(d.item.status)) timer = setTimeout(refresh, document.hidden ? 5000 : 1200);
+}
+
+const button = (act, label, kind = 'btn-secondary') => `<button type="button" class="${kind}" data-act="${act}">${label}</button>`;
+
+async function drawJob(j) {
+  const c = j.counts;
+  const mark = JSON.stringify([j.status, j.sync, j.synced_at, j.note, j.error, j.lists.map((l) => [l.name, l.dest_url, l.notice]), ACTIVE.includes(j.status) ? 0 : c]);
+  if (mark !== drawn) {
+    drawn = mark;
+    const route = `${esc(j.source_name)} to ${esc(j.dest_name)}`;
+    const left = c.check + c.missing;
+    const bar = '<div class="progress" role="progressbar" aria-label="Transfer progress" aria-valuemin="0" aria-valuemax="100" id="bar"><span class="!bg-accent" style="width:0%"></span></div><p id="count" class="text-[14px] text-ink-2 tabular"></p>';
+    const heads = { syncing: 'Checking for new songs…', reading: 'Reading your songs…', matching: 'Finding your songs…', adding: 'Adding your songs…', paused: 'Paused', error: 'This transfer stopped', review: c.ready ? `${plural(c.ready, 'song')} ready to move` : 'Choose your songs', done: j.dest === 'file' ? 'Your file is ready' : `${plural(c.added, 'song')} added to ${esc(j.dest_name)}` };
+    const details = { review: left ? `${plural(left, 'song')} ${left === 1 ? 'needs' : 'need'} your help. Anything you don’t choose is left out.` : 'Every song was found.', done: j.dest === 'file' ? '' : left + c.skipped ? `${plural(left + c.skipped, 'song')} left out.` : 'Everything moved over.' };
+    let actions = '';
+    if (ACTIVE.includes(j.status)) actions = button('stop', 'Stop');
+    if (['paused', 'error'].includes(j.status)) actions = button('resume', 'Continue', 'btn-accent') + button('delete', 'Remove');
+    if (j.status === 'review') actions = (c.ready ? button('add', `Add ${plural(c.ready, 'Song')}`, 'btn-accent') : '') + button('delete', 'Cancel');
+    if (j.status === 'done') actions = (j.dest === 'file' ? `<a class="btn-accent" href="/api/transfer/${j.id}/file" download>Download CSV</a>` : (c.ready ? button('add', `Add ${plural(c.ready, 'More Song', 'More Songs')}`, 'btn-accent') : '') + (left + c.skipped ? `<a class="btn-secondary" href="/api/transfer/${j.id}/file?only=left-out" download>Download What’s Left Out</a>` : '')) + button('home', 'Start Another');
+    const review = ['review', 'done'].includes(j.status) && j.dest !== 'file';
+    const sync = j.status === 'done' && j.can_sync ? `<div class="card p-5 flex flex-wrap items-center gap-x-4 gap-y-3"><label class="flex-1 min-w-[220px] flex items-center justify-between gap-4 cursor-pointer"><span><span class="block text-[17px] font-semibold">Keep in Sync</span><span class="block text-[14px] text-ink-2">New songs in ${esc(j.source_name)} are added to ${esc(j.dest_name)} every few hours. Nothing is ever removed.${j.sync && j.synced_at ? ` Last checked: ${NH.ago(j.synced_at).toLowerCase()}.` : ''}</span></span><input id="sync" type="checkbox" ${j.sync ? 'checked' : ''}></label>${j.sync ? button('sync', 'Check Now') : ''}</div>` : '';
+    $('job').innerHTML = `<section class="card p-5 space-y-4" aria-labelledby="job-title">
+        <div><p class="text-[13px] text-ink-2">${route}</p><h2 id="job-title" class="title-2" tabindex="-1">${heads[j.status]}</h2>${details[j.status] ? `<p class="text-[15px] text-ink-2 mt-1">${details[j.status]}</p>` : ''}</div>
+        ${ACTIVE.includes(j.status) ? bar : ''}
+        ${j.note ? `<p class="text-[14px] text-ink-2" role="status">${esc(j.note)}</p>` : ''}
+        ${j.error ? `<p class="text-[14px] font-medium text-red" role="alert">${esc(j.error)}</p>` : ''}
+        <div class="flex flex-wrap gap-3">${actions}</div>
+      </section>
+      ${sync}
+      ${review || j.dest === 'file' ? `<div class="list">${j.lists.map((l) => `<div class="row">${picture(l.cover, 'w-11 h-11 rounded-[8px]')}<span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(l.name)}</span><span class="block text-[13px] text-ink-2">${plural(l.total, 'song')}${l.target === 'likes' ? ` · Goes to ${esc(named(j.dest).likes)}` : ''}</span>${l.notice ? `<span class="block text-[13px] text-orange">${esc(l.notice)}</span>` : ''}</span>${l.dest_url ? `<a class="btn-secondary" href="${esc(l.dest_url)}" target="_blank" rel="noopener">Open</a>` : j.status === 'review' && l.target === 'playlist' ? `<button type="button" class="btn-plain" data-rename="${l.id}" data-name="${esc(l.name)}" aria-label="Rename ${esc(l.name)}">Rename</button>` : ''}</div>`).join('')}</div>` : ''}
+      ${review ? '<section class="space-y-4" aria-label="Songs"><div class="overflow-x-auto"><div id="tabs" class="segmented" role="group" aria-label="Show songs"></div></div><div id="bulk" class="flex flex-wrap gap-3"></div><div id="songs" class="list"></div><div id="more"></div></section>' : ''}`;
+    if (review) await showTab(tab && c[tab] ? tab : (TABS.find(([k]) => c[k]) || ['ready'])[0], c);
+  }
+  if (ACTIVE.includes(j.status)) {
+    const done = j.status === 'matching' ? c.total - c.new : c.added;
+    const all = j.status === 'matching' ? c.total : c.added + c.ready;
+    const pct = ['reading', 'syncing'].includes(j.status) || !all ? 0 : Math.round((done / all) * 100);
+    $('bar').setAttribute('aria-valuenow', pct);
+    $('bar').firstElementChild.style.width = pct + '%';
+    $('count').textContent = j.status === 'syncing' ? '' : j.status === 'reading' ? (c.total ? `${plural(c.total, 'song')} so far` : 'This takes a moment for long playlists.') : `${number(done)} of ${number(all)}`;
+  }
+}
+
+function drawTabs(c) {
+  $('tabs').innerHTML = TABS.filter(([k]) => c[k] || k === tab).map(([k, label]) => `<button type="button" data-tab="${k}" aria-pressed="${k === tab}">${label} <span class="text-ink-2 tabular">${number(c[k])}</span></button>`).join('');
+  $('bulk').innerHTML = !c[tab] ? '' : tab === 'check' ? button('suggested', 'Use All Suggestions') + button('skip', 'Skip All of These') : tab === 'missing' ? button('skip', 'Skip All of These') : '';
+}
+
+async function showTab(next, c) {
+  tab = next;
+  rows = [];
+  if (c) drawTabs(c);
+  await loadMore();
+}
+
+async function loadMore() {
+  const at = tab;
+  const d = await json(`/api/transfer/${current}/songs?state=${tab}&offset=${rows.length}&limit=50`);
+  if (at !== tab || !$('songs')) return;
+  if (!d.ok) return fail(d);
+  rows = rows.concat(d.items);
+  total = d.total;
+  $('songs').innerHTML = rows.map(songRow).join('') || '<p class="p-8 text-center text-ink-2">No songs here.</p>';
+  $('more').innerHTML = rows.length < total ? button('more', `Show More (${number(total - rows.length)})`) : '';
+}
+
+const line = (s) => [s.artist, s.album].filter(Boolean).map(esc).join(' · ') + (s.duration ? ` · ${clock(s.duration)}` : '');
+const option = (c, i, label) => `<div class="flex items-center gap-3 py-2">${picture(c.artwork, 'w-10 h-10 rounded-[6px]')}<span class="flex-1 min-w-0"><span class="block text-[15px] truncate">${esc(c.title)}</span><span class="block text-[13px] text-ink-2 truncate">${line(c)}</span></span>${String(c.url).startsWith('https://') ? `<a class="btn-plain !text-[13px]" href="${esc(c.url)}" target="_blank" rel="noopener" aria-label="Listen to ${esc(c.title)} by ${esc(c.artist)}">Listen</a>` : ''}<button type="button" class="${i === 0 && label === 'Use This' ? 'btn-tinted' : 'btn-secondary'}" data-pick="${i}" aria-label="${label}: ${esc(c.title)} by ${esc(c.artist)}">${label}</button></div>`;
+
+function songRow(s) {
+  const open = s.open;
+  const choices = s.found || s.choices || [];
+  const visible = open ? choices : s.state === 'check' ? choices.slice(0, 1) : [];
+  const head = `<div class="flex items-center gap-3">${picture(s.artwork, 'w-11 h-11 rounded-[8px]')}<div class="flex-1 min-w-0"><p class="font-medium truncate">${esc(s.title)}</p><p class="text-[13px] text-ink-2 truncate">${line(s)}</p></div>
+    ${s.state === 'added' ? '' : s.state === 'ready' ? button('change', 'Change') : ''}${['check', 'missing', 'ready'].includes(s.state) ? button('skip-one', 'Skip') : s.state === 'skipped' ? button('undo', 'Undo') : ''}</div>`;
+  const matched = s.picked && ['ready', 'added'].includes(s.state) && (s.picked.title !== s.title || s.picked.artist !== s.artist) ? `<p class="text-[13px] text-ink-2 pl-14 truncate">Matched with ${esc(s.picked.title)} by ${esc(s.picked.artist)}</p>` : '';
+  const more = ['check', 'missing'].includes(s.state) || open ? `<div class="pl-0 sm:pl-14">
+      ${visible.length ? `<p class="text-[13px] font-medium text-ink-2 pt-1">${s.found ? 'Results' : s.state === 'check' ? 'Is it this one?' : 'Similar songs'}</p>${visible.map((c, i) => option(c, i, 'Use This')).join('')}` : s.found ? '<p class="text-[14px] text-ink-2 py-2">Nothing found. Try fewer words.</p>' : ''}
+      ${open ? `<form data-search class="flex gap-2 pt-1"><input type="search" class="field flex-1 min-w-0" value="${esc(s.query != null ? s.query : `${s.title} ${s.artist}`.trim())}" aria-label="Search for ${esc(s.title)}" required><button class="btn-secondary">Search</button></form>` : `<button type="button" class="btn-plain !text-[14px] py-1" data-act="change">${s.state === 'check' && choices.length > 1 ? 'See other songs or search' : choices.length ? 'See similar songs or search' : 'Search for it'}</button>`}</div>` : '';
+  return `<div class="px-4 py-3 space-y-1 border-b border-sep last:border-0" data-song="${s.id}">${head}${matched}${more}</div>`;
+}
+
+function redraw(s) {
+  const el = document.querySelector(`[data-song="${s.id}"]`);
+  if (el) el.outerHTML = songRow(s);
+}
+
+async function decide(s, action, choice) {
+  const el = document.querySelector(`[data-song="${s.id}"]`);
+  const next = el && el.nextElementSibling;
+  const d = await json(`/api/transfer/${current}/songs/${s.id}`, { method: 'POST', body: { action, choice } });
+  if (!d.ok) return fail(d);
+  if (tab === 'ready' && action === 'pick') {
+    Object.assign(s, { picked: choice, open: false, found: null });
+    return redraw(s);
+  }
+  rows = rows.filter((x) => x !== s);
+  total -= 1;
+  if (el) el.remove();
+  drawn = '';
+  if (!rows.length) return refresh();
+  drawTabs(d.counts);
+  updateAdd(d.counts);
+  const target = next && next.isConnected ? next.querySelector('button') : null;
+  if (target) target.focus({ preventScroll: true });
+}
+
+function updateAdd(c) {
+  const add = document.querySelector('[data-act=add]');
+  if (add) add.textContent = `Add ${plural(c.ready, 'Song')}`;
+  else if (c.ready) refresh();
+  const t = $('job-title');
+  if (t && add && t.textContent.includes('ready to move')) t.textContent = `${plural(c.ready, 'song')} ready to move`;
+}
+
+async function act(name, el) {
+  const row = el.closest('[data-song]');
+  const s = row && rows.find((x) => x.id === Number(row.dataset.song));
+  if (name === 'change') { s.open = !s.open; s.found = null; redraw(s); const box = document.querySelector(`[data-song="${s.id}"] input`); if (box) box.focus(); return; }
+  if (name === 'skip-one') return decide(s, 'skip');
+  if (name === 'undo') return decide(s, 'undo');
+  if (name === 'more') return loadMore();
+  if (name === 'reload') return drawPick();
+  if (name === 'home') { current = null; return home(); }
+  if (name === 'all') {
+    chosen = chosen.size === lists.length ? new Set() : new Set(lists.map((l) => l.id));
+    return drawLists();
+  }
+  if (name === 'create') {
+    const likes = document.querySelector('[data-likes][aria-pressed=true]').dataset.likes;
+    return begin({ lists: lists.filter((l) => chosen.has(l.id)), likes_to: likes }, el);
+  }
+  if (name === 'delete') {
+    if (!await ask({ title: 'Remove this transfer?', text: 'Songs already added stay where they are.', action: 'Remove', danger: true })) return;
+    const d = await json('/api/transfer/' + current, { method: 'DELETE' });
+    if (!d.ok) return fail(d);
+    current = null;
+    return home();
+  }
+  el.disabled = true;
+  const url = ['suggested', 'skip'].includes(name) ? 'all' : name;
+  const d = await json(`/api/transfer/${current}/${url}`, { method: 'POST', body: url === 'all' ? { action: name, state: tab } : {} });
+  el.disabled = false;
+  if (!d.ok) return fail(d);
+  drawn = '';
+  refresh();
+}
+
+async function home() {
+  clearTimeout(timer);
+  const d = await json('/api/transfer');
+  if (!d.ok) return fail(d);
+  services = d.services;
+  jobs = d.items;
+  const busy = jobs.find((j) => ACTIVE.includes(j.status));
+  if (busy && !current) return open(busy.id);
+  $('job').innerHTML = '';
+  $('new').classList.remove('hidden');
+  const first = services.find((s) => s.lists && s.connected);
+  choose(from || (first ? first.key : 'spotify'), to);
+  const labels = { review: 'Waiting for you', done: 'Finished', paused: 'Paused', error: 'Stopped' };
+  $('past').classList.toggle('hidden', !jobs.length);
+  $('past-list').innerHTML = jobs.map((j) => `<button type="button" class="row w-full text-left" data-open="${j.id}"><span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(j.lists.map((l) => l.name).join(', '))}</span><span class="block text-[13px] text-ink-2">${esc(j.source_name)} to ${esc(j.dest_name)} · ${plural(j.counts.total, 'song')}</span></span><span class="text-[13px] text-ink-2">${j.status === 'done' && j.sync ? 'In sync' : labels[j.status] || 'Working'}</span><span class="chevron"></span></button>`).join('');
+}
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('button');
+  if (!el) return;
+  const d = el.dataset;
+  if (d.act) return act(d.act, el);
+  if (d.open) return open(Number(d.open));
+  if (d.tab) { const r = await json('/api/transfer/' + current); if (r.ok) showTab(d.tab, r.item.counts); return; }
+  if (d.disconnect) {
+    if (!await ask({ title: `Disconnect ${named(d.disconnect).name}?`, text: 'Your saved sign-in is deleted from this server.', action: 'Disconnect', danger: true })) return;
+    await json('/api/transfer/connect/' + d.disconnect, { method: 'DELETE' });
+    return home();
+  }
+  if (d.likes) return document.querySelectorAll('[data-likes]').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+  if (d.pick) {
+    const s = rows.find((x) => x.id === Number(el.closest('[data-song]').dataset.song));
+    return decide(s, 'pick', (s.found || s.choices)[Number(d.pick)]);
+  }
+  if (d.rename) {
+    const name = await ask({ title: 'Rename playlist', text: d.name, action: 'Save', input: { label: 'New name', placeholder: d.name } });
+    if (!name) return;
+    const r = await json(`/api/transfer/${current}/lists/${d.rename}`, { method: 'POST', body: { name } });
+    if (!r.ok) return fail(r);
+    refresh();
+  }
+});
+
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.name === 'from') choose(t.value, to);
+  else if (t.name === 'to') choose(from, t.value);
+  else if (t.type === 'checkbox' && t.closest('#lists')) { if (t.checked) chosen.add(t.value); else chosen.delete(t.value); updateChosen(); }
+  else if (t.id === 'sync') {
+    const d = await json(`/api/transfer/${current}/sync`, { method: 'POST', body: { on: t.checked } });
+    if (!d.ok) { t.checked = !t.checked; return fail(d); }
+    toast(t.checked ? 'This stays in sync from now on.' : 'Sync is off.');
+    refresh();
+  } else if (t.id === 'file') useFile(t.files[0]);
+});
+
+document.addEventListener('input', (e) => { if (e.target.id === 'filter') drawLists(); });
+
+async function useFile(file) {
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) return toast('That file is too large. Split it into smaller files.', false);
+  begin({ text: await file.text(), name: file.name });
+}
+
+document.addEventListener('dragover', (e) => { if (e.target.closest && e.target.closest('#drop')) e.preventDefault(); });
+document.addEventListener('drop', (e) => { if (e.target.closest && e.target.closest('#drop')) { e.preventDefault(); useFile(e.dataTransfer.files[0]); } });
+
+document.addEventListener('submit', async (e) => {
+  const form = e.target;
+  if (form.id === 'sc-form') {
+    e.preventDefault();
+    const address = scAddress($('sc-link').value);
+    if (!address) return toast('Paste a link to one SoundCloud playlist, album, or song. For Likes, use the steps below.', false);
+    const b = form.querySelector('button');
+    const status = $('sc-status');
+    const box = $('sc-player');
+    b.disabled = true;
+    status.textContent = 'Opening SoundCloud…';
+    status.classList.remove('hidden');
+    box.classList.remove('hidden');
+    try {
+      const got = await readSoundCloud(address, box, (n, all) => { status.textContent = `Read ${number(n)} of ${plural(all, 'song')}…`; });
+      await begin({ soundcloud: { kind: 'playlist', url: address, ...got } });
+    } catch (problem) {
+      if (form.isConnected) toast(problem.message, false);
+    }
+    b.disabled = false;
+    status.classList.add('hidden');
+    box.classList.add('hidden');
+    return;
+  }
+  if (form.id === 'sc-likes-form') {
+    e.preventDefault();
+    if (!scLikes.length) return;
+    return begin({ soundcloud: { kind: 'likes', songs: scLikes }, likes_to: $('sc-likes-to') ? $('sc-likes-to').value : 'playlist' }, form.querySelector('button'));
+  }
+  if (form.id === 'link-form') { e.preventDefault(); return begin({ link: $('link').value.trim() }, form.querySelector('button')); }
+  if (form.id === 'yt-form' || form.id === 'tidal-form') {
+    e.preventDefault();
+    const tidal = form.id === 'tidal-form';
+    const b = form.querySelector('button');
+    b.disabled = true;
+    const d = await json('/api/transfer/connect/' + (tidal ? 'tidal' : 'ytmusic'), { method: 'POST', body: tidal ? { client_id: $('tidal-id').value.trim() } : { sign_in: $('yt-sign-in').value } });
+    b.disabled = false;
+    if (!d.ok) return fail(d);
+    if (tidal && d.address) { location.href = d.address; return; }
+    toast(`Connected${d.account ? ` as ${d.account}` : ''}.`);
+    return home();
+  }
+  if (form.id === 'text-form') {
+    e.preventDefault();
+    if (!$('text').value.trim()) return toast('Choose a file or paste some songs first.', false);
+    return begin({ text: $('text').value, name: $('text-name').value }, form.querySelector('button'));
+  }
+  if (form.matches('[data-search]')) {
+    e.preventDefault();
+    const s = rows.find((x) => x.id === Number(form.closest('[data-song]').dataset.song));
+    const q = form.querySelector('input').value.trim();
+    const b = form.querySelector('button');
+    b.disabled = true;
+    b.textContent = 'Searching…';
+    const d = await json(`/api/transfer/${current}/search?q=${encodeURIComponent(q)}`);
+    if (!d.ok) fail(d);
+    else s.found = d.items;
+    s.query = q;
+    redraw(s);
+  }
+});
+
+$('swap').addEventListener('click', () => {
+  if (!named(to).reads || !named(from).writes || (!named(from).connected && !named(from).signs_in)) return toast(`${named(from).name} can’t be used as the destination.`, false);
+  choose(to, from);
+});
+const arrived = new URLSearchParams(location.search);
+if (arrived.get('connected')) toast('TIDAL is connected.');
+if (arrived.get('problem')) toast('TIDAL didn’t finish signing in. Check the Client ID and redirect address, then try again.', false);
+if (location.search) history.replaceState(null, '', location.pathname);
+home();
+</script>
+{% endblock %}

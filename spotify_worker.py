@@ -242,10 +242,65 @@ class SpotifyPlayer:
         self._track_cache: dict[tuple[str, str], tuple[str, str]] = {}
         self._miss_cache: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
+        self._refresh_lock = threading.Lock()
         self._browser_tasks: queue.Queue = queue.Queue()
         self._browser_thread_id: Optional[int] = None
         self._http = requests.Session()
         self._session_expired = False
+        self.wanted_until: float = 0.0
+        self.wake: Callable[[], None] = lambda: None
+
+    def wanted(self) -> bool:
+        return time.monotonic() < self.wanted_until
+
+    def user_token(self, refresh: bool = False, timeout: float = 75) -> Optional[str]:
+        self.wanted_until = time.monotonic() + 300
+        token = self._access_token
+        fresh = token and time.monotonic() - self._token_at < 3000
+        if fresh and not refresh:
+            return token
+        with self._refresh_lock:
+            if self._access_token and self._access_token != token:
+                return self._access_token
+            started = time.monotonic()
+            if self._ctx:
+                try:
+                    self._run_on_browser_thread(self._refresh_token_in_tab, timeout=timeout)
+                except Exception as exc:
+                    log.warning("Couldn't refresh the Spotify session: %s", type(exc).__name__)
+            else:
+                self.wake()
+            while time.monotonic() - started < timeout:
+                if self._token_at > started and self._access_token:
+                    return self._access_token
+                if self._session_expired:
+                    return None
+                time.sleep(0.5)
+            return None
+
+    def _refresh_token_in_tab(self) -> None:
+        self._access_token = None
+        tab = self._ctx.new_page()
+        try:
+            tab.goto(self.BASE_URL, wait_until="domcontentloaded", timeout=25_000)
+            for _ in range(30):
+                if self._access_token:
+                    return
+                tab.wait_for_timeout(500)
+        finally:
+            tab.close()
+
+    def search_in_tab(self, title: str, artist: str, duration: int = 0, album: str = "", isrc: str = "") -> list[dict[str, Any]]:
+        self.user_token()
+
+        def work() -> list[dict[str, Any]]:
+            tab = self._ctx.new_page()
+            try:
+                return self._search_via_browser_ui(title, artist, duration, album, [isrc] if isrc else [], page=tab)
+            finally:
+                tab.close()
+
+        return self._run_on_browser_thread(work, timeout=120) or []
 
     def _on_route(self, route) -> None:
         try:
@@ -579,9 +634,10 @@ class SpotifyPlayer:
         return best
 
     def _search_via_browser_ui(
-        self, title: str, artist: str, duration: int = 0, album: str = "", isrcs: Optional[list[str]] = None
+        self, title: str, artist: str, duration: int = 0, album: str = "", isrcs: Optional[list[str]] = None, page: Any = None
     ) -> list[dict[str, Any]]:
-        if not self._page:
+        page = page or self._page
+        if not page:
             return []
         found: list[dict[str, Any]] = []
         queries = [f"isrc:{x}" for x in dict.fromkeys(isrcs or []) if x]
@@ -594,11 +650,11 @@ class SpotifyPlayer:
                 try:
                     graph: Optional[dict[str, Any]] = None
                     try:
-                        with self._page.expect_response(
+                        with page.expect_response(
                             lambda r: "pathfinder" in r.url and "searchTracks" in ((r.request.post_data or "") + r.url),
                             timeout=15_000,
                         ) as info:
-                            self._page.goto(search_url, wait_until="domcontentloaded", timeout=25_000)
+                            page.goto(search_url, wait_until="domcontentloaded", timeout=25_000)
                         graph = info.value.json()
                     except Exception:
                         graph = None
@@ -609,11 +665,11 @@ class SpotifyPlayer:
                         found.extend(parsed)
                     else:
                         try:
-                            self._page.locator('main [data-testid="tracklist-row"]').first.wait_for(state="visible", timeout=8_000)
+                            page.locator('main [data-testid="tracklist-row"]').first.wait_for(state="visible", timeout=8_000)
                             time.sleep(0.35)
                         except Exception:
                             continue
-                        rows = self._page.evaluate(JS_SEARCH_ROWS)
+                        rows = page.evaluate(JS_SEARCH_ROWS)
                 except Exception as exc:
                     log.warning("Spotify Web UI search failed for %s — %s: %s", title, artist, exc)
                     continue

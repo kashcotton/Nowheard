@@ -40,6 +40,8 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import discord_rpc
 import backups
 import importer
+import services
+import transfer
 import pipeline
 import security
 import sources
@@ -130,6 +132,8 @@ _subsonic_client = sources.SubsonicSourceClient()
 _maloja_client = sources.MalojaClient()
 _discord_ipc = discord_rpc.DiscordIPCClient()
 _spotify_player = spotify_worker.SpotifyPlayer()
+_spotify_player.wake = _queue_wakeup.set
+transfer.setup(services.build(_spotify_player, _apple_client))
 _play_tracker = pipeline.PlayTracker()
 
 
@@ -2370,6 +2374,181 @@ def api_import_discard(import_id: int):
     return _import_reply(lambda: importer.discard(import_id))
 
 
+def _transfer_reply(work):
+    try:
+        out = work()
+    except transfer.Busy as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 409
+    except (transfer.Problem, transfer.ServiceProblem, transfer.transferfiles.ListProblem) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except transfer.SlowDown as slow:
+        return jsonify({"ok": False, "error": f"{slow.service} asked for a short break. Try again in a few minutes."}), 429
+    except requests.RequestException:
+        return jsonify({"ok": False, "error": "Couldn't reach that service. Check your connection and try again."}), 502
+    return jsonify({"ok": True, **(out or {})})
+
+
+@app.route("/transfer")
+@admin_required
+def transfer_page():
+    return render_template("transfer.html", active_nav="transfer", tidal_back=_tidal_back(), tidal_client_id=storage.get_config("tidal_client_id"))
+
+
+@app.route("/api/transfer", methods=["GET"])
+@admin_required
+def api_transfer_home():
+    return _transfer_reply(lambda: {"services": transfer.catalog(), "items": transfer.recent()})
+
+
+@app.route("/api/transfer", methods=["POST"])
+@admin_required
+def api_transfer_create():
+    data = request.get_json(silent=True) or {}
+    dest = str(data.get("dest") or "")
+
+    def work():
+        if data.get("link"):
+            source, ref = transfer.find_link(str(data["link"])[:500])
+            return {"id": transfer.create(source, dest, [{"id": ref, "name": "Playlist"}])}
+        if data.get("text") is not None:
+            return {"id": transfer.create_from_text(dest, str(data["text"]), str(data.get("name") or ""))}
+        if isinstance(data.get("soundcloud"), dict):
+            return {"id": transfer.create_from_soundcloud(dest, data["soundcloud"], str(data.get("likes_to") or "playlist"))}
+        raw = data.get("lists")
+        lists = [x for x in raw if isinstance(x, dict) and x.get("id")][:500] if isinstance(raw, list) else []
+        return {"id": transfer.create(str(data.get("source") or ""), dest, lists, str(data.get("likes_to") or "likes"))}
+
+    return _transfer_reply(work)
+
+
+@app.route("/api/transfer/connect/ytmusic", methods=["POST"])
+@admin_required
+def api_transfer_connect_youtube():
+    raw = str((request.get_json(silent=True) or {}).get("sign_in") or "")[:50_000]
+    return _transfer_reply(lambda: {"account": transfer.service("ytmusic").sign_in(raw)})
+
+
+@app.route("/api/transfer/connect/tidal", methods=["POST"])
+@admin_required
+def api_transfer_connect_tidal():
+    client_id = str((request.get_json(silent=True) or {}).get("client_id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", client_id):
+        return jsonify({"ok": False, "error": "Paste the Client ID from your TIDAL app."}), 400
+    storage.set_config("tidal_client_id", client_id)
+    address, verifier, state = transfer.service("tidal").sign_in_address(_tidal_back())
+    session["tidal"] = [verifier, state]
+    return jsonify({"ok": True, "address": address})
+
+
+def _tidal_back() -> str:
+    return f"{request.host_url.rstrip('/')}/api/tidal/callback"
+
+
+@app.route("/api/tidal/callback")
+@admin_required
+def api_tidal_callback():
+    verifier, state = session.pop("tidal", None) or ("", "")
+    code = request.args.get("code", "")
+    if not code or not state or not hmac.compare_digest(state.encode(), request.args.get("state", "").encode()):
+        return redirect(url_for("transfer_page", problem="tidal"))
+    try:
+        transfer.service("tidal").finish_sign_in(code, verifier, _tidal_back())
+    except (transfer.ServiceProblem, transfer.SlowDown, requests.RequestException) as exc:
+        log.warning("TIDAL sign-in failed: %s", exc)
+        return redirect(url_for("transfer_page", problem="tidal"))
+    return redirect(url_for("transfer_page", connected="tidal"))
+
+
+@app.route("/api/transfer/connect/<key>", methods=["DELETE"])
+@admin_required
+def api_transfer_disconnect(key: str):
+    if key not in ("ytmusic", "tidal"):
+        return jsonify({"ok": False, "error": "Not found."}), 404
+    transfer.service(key).sign_out()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/transfer/<int:transfer_id>/sync", methods=["POST"])
+@admin_required
+def api_transfer_sync(transfer_id: int):
+    data = request.get_json(silent=True) or {}
+    if "on" in data:
+        return _transfer_reply(lambda: transfer.set_sync(transfer_id, bool(data["on"])))
+    return _transfer_reply(lambda: transfer.sync_now(transfer_id))
+
+
+@app.route("/api/transfer/lists/<key>")
+@admin_required
+def api_transfer_lists(key: str):
+    return _transfer_reply(lambda: {"items": transfer.source_lists(key)})
+
+
+@app.route("/api/transfer/<int:transfer_id>", methods=["GET", "DELETE"])
+@admin_required
+def api_transfer_one(transfer_id: int):
+    if request.method == "DELETE":
+        return _transfer_reply(lambda: transfer.delete(transfer_id))
+    return _transfer_reply(lambda: {"item": transfer.public(transfer_id)})
+
+
+@app.route("/api/transfer/<int:transfer_id>/songs")
+@admin_required
+def api_transfer_songs(transfer_id: int):
+    args = request.args
+    return _transfer_reply(lambda: transfer.songs(transfer_id, args.get("state", ""), args.get("offset", 0, type=int), args.get("limit", 50, type=int)))
+
+
+@app.route("/api/transfer/<int:transfer_id>/songs/<int:song_id>", methods=["POST"])
+@admin_required
+def api_transfer_decide(transfer_id: int, song_id: int):
+    data = request.get_json(silent=True) or {}
+    return _transfer_reply(lambda: {"counts": transfer.decide(transfer_id, song_id, str(data.get("action") or ""), data.get("choice"))})
+
+
+@app.route("/api/transfer/<int:transfer_id>/all", methods=["POST"])
+@admin_required
+def api_transfer_decide_all(transfer_id: int):
+    data = request.get_json(silent=True) or {}
+    return _transfer_reply(lambda: {"counts": transfer.decide_all(transfer_id, str(data.get("action") or ""), str(data.get("state") or ""))})
+
+
+@app.route("/api/transfer/<int:transfer_id>/search")
+@admin_required
+def api_transfer_search(transfer_id: int):
+    return _transfer_reply(lambda: {"items": transfer.search(transfer_id, request.args.get("q", ""))})
+
+
+@app.route("/api/transfer/<int:transfer_id>/lists/<int:list_id>", methods=["POST"])
+@admin_required
+def api_transfer_rename(transfer_id: int, list_id: int):
+    data = request.get_json(silent=True) or {}
+    return _transfer_reply(lambda: transfer.rename(transfer_id, list_id, str(data.get("name") or "")))
+
+
+@app.route("/api/transfer/<int:transfer_id>/<action>", methods=["POST"])
+@admin_required
+def api_transfer_action(transfer_id: int, action: str):
+    if action == "stop":
+        transfer.stop()
+        return jsonify({"ok": True})
+    work = {"add": transfer.start_adding, "resume": transfer.resume}.get(action)
+    if not work:
+        return jsonify({"ok": False, "error": "Not found."}), 404
+    return _transfer_reply(lambda: work(transfer_id))
+
+
+@app.route("/api/transfer/<int:transfer_id>/file")
+@admin_required
+def api_transfer_file(transfer_id: int):
+    left_out = request.args.get("only") == "left-out"
+    try:
+        body = transfer.export(transfer_id, left_out)
+    except transfer.Problem as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    name = "nowheard-songs-left-out.csv" if left_out else "nowheard-songs.csv"
+    return Response(body, content_type="text/csv; charset=utf-8", headers={"Content-Disposition": f"attachment; filename={name}", "Cache-Control": "no-store"})
+
+
 @app.route("/setup")
 @admin_required
 def setup_page():
@@ -3075,6 +3254,10 @@ def source_poller_loop() -> None:
         _restart_event.wait(timeout=interval)
 
 
+def _browser_needed() -> bool:
+    return storage.has_pending_tracks() or _spotify_player.wanted()
+
+
 def playback_worker_loop() -> None:
     backoff = 5
     last_prune = 0.0
@@ -3107,10 +3290,10 @@ def playback_worker_loop() -> None:
         except ValueError:
             idle_sleep_min = 20
 
-        if idle_sleep_min > 0 and not storage.has_pending_tracks():
+        if idle_sleep_min > 0 and not _browser_needed():
             storage.db_set_status("sleeping", detail="Browser sleeping to save RAM until next track", target=target_sec)
             notify_state_change()
-            while not _restart_event.is_set() and not storage.has_pending_tracks():
+            while not _restart_event.is_set() and not _browser_needed():
                 _queue_wakeup.wait(timeout=5)
                 _queue_wakeup.clear()
             if _restart_event.is_set():
@@ -3157,6 +3340,8 @@ def playback_worker_loop() -> None:
 
                 item = storage.claim_latest_pending()
                 if not item:
+                    if _spotify_player.wanted():
+                        last_activity = time.monotonic()
                     if idle_sleep_min > 0 and (time.monotonic() - last_activity) >= idle_sleep_min * 60:
                         log.info("No playback for %dm. Sleeping browser to save RAM.", idle_sleep_min)
                         break
@@ -3268,9 +3453,18 @@ def playback_worker_loop() -> None:
             _spotify_player.shutdown()
             _release_memory()
 
-        if not _restart_event.is_set() and not (idle_sleep_min > 0 and not storage.has_pending_tracks()):
+        if not _restart_event.is_set() and not (idle_sleep_min > 0 and not _browser_needed()):
             _restart_event.wait(timeout=backoff)
             backoff = min(backoff * 2, 120)
+
+
+def transfer_sync_loop() -> None:
+    while True:
+        time.sleep(300)
+        try:
+            transfer.sync_due()
+        except Exception as exc:
+            log.warning("Couldn't check transfers for new songs: %s", exc)
 
 
 def playlist_sync_loop() -> None:
@@ -3304,7 +3498,9 @@ def start_background_workers() -> None:
         threading.Thread(target=source_poller_loop, daemon=True, name="poller").start()
         threading.Thread(target=playback_worker_loop, daemon=True, name="player").start()
         threading.Thread(target=playlist_sync_loop, daemon=True, name="playlists").start()
+        threading.Thread(target=transfer_sync_loop, daemon=True, name="transfer-sync").start()
         importer.continue_after_restart()
+        transfer.continue_after_restart()
 
 
 if os.getenv("NOWHEARD_START_WORKERS") == "1" or os.getenv("AIRSCROBBLE_START_WORKERS") == "1":

@@ -50,6 +50,8 @@
             
             <a href="/demo/blends" class="sidebar-link" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M18 9v8.2"/><circle cx="16.3" cy="17.6" r="1.9"/><path d="M18 9l3-1"/></svg>Playlists &amp; Blends</a>
             
+            <a href="/demo/transfer" class="sidebar-link" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5h15M15.5 5l3.5 3.5-3.5 3.5M20 15.5H5M8.5 12L5 15.5 8.5 19"/></svg>Transfer</a>
+            
           </div>
         </div>
         <div>
@@ -325,7 +327,7 @@
       <div class="pt-3 border-t border-sep/[0.08] space-y-1.5">
         <label for="webhook-token" class="block text-xs font-medium text-ink-2">Token for shortcuts and scripts</label>
         <div class="flex items-center gap-2">
-          <input id="webhook-token" type="text" readonly value="ac24dc3a6e6d84330705c92bb959c35f78b54afb" class="field font-mono text-xs">
+          <input id="webhook-token" type="text" readonly value="d4afd6f09494589d2c4aaf80652b64e8b4556190" class="field font-mono text-xs">
           <button type="button" id="copy-webhook-btn" class="btn-secondary shrink-0">Copy</button>
         </div>
         <p class="text-xs text-ink-3">Use <code class="font-mono text-ink-2">Authorization: Bearer &lt;token&gt;</code> with <code class="font-mono text-ink-2">POST /api/scrobble</code> or <code class="font-mono text-ink-2">POST /api/convert</code>.</p>
@@ -573,7 +575,7 @@ $('copy-webhook-btn').addEventListener('click', async () => {
   setTimeout(() => $('copy-webhook-btn').textContent = 'Copy', 1500);
 });
 
-const badgeToken = '0603205d672551764a4fdfa2015c0988a9642ab4';
+const badgeToken = '8abbf53dcc0c8b1f6d2587223734e7fc5886cce7';
 if ($('badge-md') && badgeToken) {
   $('badge-md').value = '![Now Playing](' + location.origin + '/badge.svg?token=' + badgeToken + ')';
 }
@@ -663,6 +665,8 @@ $('restore-done').addEventListener('click', () => location.reload());
         <a href="/demo/insights" class="row chevron [&>svg]:w-6 [&>svg]:h-6 [&>svg]:text-accent" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V8"/></svg><span class="flex-1">Insights</span></a>
         
         <a href="/demo/blends" class="row chevron [&>svg]:w-6 [&>svg]:h-6 [&>svg]:text-accent" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M18 9v8.2"/><circle cx="16.3" cy="17.6" r="1.9"/><path d="M18 9l3-1"/></svg><span class="flex-1">Playlists &amp; Blends</span></a>
+        
+        <a href="/demo/transfer" class="row chevron [&>svg]:w-6 [&>svg]:h-6 [&>svg]:text-accent" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5h15M15.5 5l3.5 3.5-3.5 3.5M20 15.5H5M8.5 12L5 15.5 8.5 19"/></svg><span class="flex-1">Transfer</span></a>
         
         <a href="/demo/pipeline" class="row chevron [&>svg]:w-6 [&>svg]:h-6 [&>svg]:text-accent" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.6 8l3.2 7.6M16.4 8l-3.2 7.6M8.5 6h7"/></svg><span class="flex-1">Connections</span></a>
         

@@ -19,11 +19,12 @@ VERSION_PATTERNS: dict[str, str] = {
     "altered": r"\bsped up\b|\bspeed up\b|\bnightcore\b|\bslowed\b|\breverb\b|\bchopped\b|\b8d\b",
     "extended": r"\bextended\b",
     "orchestral": r"\borchestral\b|\bsymphonic\b|\borchestra version\b",
+    "rerecorded": r"\bre-?record(?:ed|ing)\b",
     "edit": r"\bradio edit\b|\bsingle edit\b|\bshort version\b",
 }
 VERSION_RE = {k: re.compile(v, re.IGNORECASE) for k, v in VERSION_PATTERNS.items()}
 HARD_TAGS = {"karaoke", "cover", "altered", "instrumental"}
-SOFT_TAGS = {"edit", "extended"}
+SOFT_TAGS = {"edit", "extended", "rerecorded"}
 
 NEUTRAL_SEGMENT = re.compile(
     r"remaster|deluxe|bonus|explicit|clean|album version|single version|original mix|original version|"
