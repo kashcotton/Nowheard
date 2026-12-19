@@ -132,15 +132,15 @@
 
     <div class="panel p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 tabular">
       <div>
-        <p class="text-xs text-ink-2">Synced tracks</p>
-        <p id="m-synced" class="text-2xl font-semibold mt-0.5">0</p>
+        <p class="text-xs text-ink-2">Plays</p>
+        <p id="m-plays" class="text-2xl font-semibold mt-0.5">0</p>
       </div>
       <div>
         <p class="text-xs text-ink-2">Active streak</p>
         <p id="m-streak" class="text-2xl font-semibold mt-0.5">0d</p>
       </div>
-      <div>
-        <p class="text-xs text-ink-2">Match accuracy</p>
+      <div id="rate-tile" class="hidden">
+        <p class="text-xs text-ink-2">Spotify match accuracy</p>
         <p id="m-rate" class="text-2xl font-semibold mt-0.5">100%</p>
       </div>
       <div>
@@ -234,8 +234,9 @@ async function loadInsights() {
   if (res.status === 401) { location.href = '/login'; return; }
   const d = await res.json();
 
-  $('m-synced').textContent = d.total_synced || 0;
+  $('m-plays').textContent = NH.number(d.plays || 0);
   $('m-streak').textContent = (d.streak_days || 0) + 'd';
+  $('rate-tile').classList.toggle('hidden', d.match_rate == null);
   $('m-rate').textContent = (d.match_rate ?? 100) + '%';
   $('m-lfm').textContent = d.scrobbled_lastfm || 0;
 

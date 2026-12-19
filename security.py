@@ -90,6 +90,32 @@ def encrypt_value(plaintext: str, data_dir: Path) -> str:
     return ENC_PREFIX + base64.urlsafe_b64encode(nonce + ct).decode("ascii")
 
 
+def open_value(stored: str, key: bytes) -> Optional[str]:
+    try:
+        raw = base64.urlsafe_b64decode(stored[len(ENC_PREFIX) :].encode("ascii"))
+        return AESGCM(key).decrypt(raw[:12], raw[12:], None).decode("utf-8")
+    except Exception:
+        return None
+
+
+def _password_key(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=32768, r=8, p=1, dklen=32, maxmem=64 * 1024 * 1024)
+
+
+def wrap_key(key: bytes, password: str) -> str:
+    salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+    sealed = AESGCM(_password_key(password, salt)).encrypt(nonce, key, None)
+    return "key:v1:" + base64.urlsafe_b64encode(salt + nonce + sealed).decode("ascii")
+
+
+def unwrap_key(wrapped: str, password: str) -> Optional[bytes]:
+    try:
+        raw = base64.urlsafe_b64decode(wrapped.removeprefix("key:v1:").encode("ascii"))
+        return AESGCM(_password_key(password, raw[:16])).decrypt(raw[16:28], raw[28:], None)
+    except Exception:
+        return None
+
+
 def decrypt_value(stored: str, data_dir: Path) -> str:
     if not stored:
         return ""

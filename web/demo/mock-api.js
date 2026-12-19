@@ -577,9 +577,10 @@
       return jsonResp({ items: state.playlists });
     }
     if (p.startsWith('/api/playlists/')) return jsonResp({ ok: true, matched_count: 50, total_count: 50 });
+    if (p === '/api/backup' || p === '/api/restore') return jsonResp({ ok: false, error: 'Backups are turned off in the demo.' }, 400);
     if (p === '/api/insights') {
       return jsonResp({
-        total_synced: 648,
+        plays: 648,
         streak_days: 19,
         match_rate: 99,
         scrobbled_lastfm: 142,

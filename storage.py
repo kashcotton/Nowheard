@@ -5,11 +5,10 @@ import logging
 import os
 import secrets
 import sqlite3
-import tempfile
 import threading
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
@@ -568,7 +567,7 @@ def _upgrade_song_keys() -> None:
         )
     if stored:
         try:
-            saved = _backup_before_upgrade()
+            saved = save_copy("before-song-id-update")
         except Exception as exc:
             log.error("Song ID update postponed because the safety backup failed: %s", exc)
             return
@@ -599,24 +598,48 @@ def _rekey_library(conn: sqlite3.Connection) -> None:
         conn.execute("DELETE FROM library_tracks WHERE norm_key = ?", (row["norm_key"],))
 
 
-def _backup_before_upgrade() -> Path:
-    folder = DB_PATH.parent / "backups"
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"before-song-id-update-{datetime.now():%Y%m%d-%H%M%S}.db"
-    partial = target.with_suffix(".partial")
+def copy_database(target: Path) -> None:
     src = sqlite3.connect(str(DB_PATH), timeout=15)
     try:
-        dst = sqlite3.connect(str(partial))
+        dst = sqlite3.connect(str(target))
         try:
-            os.chmod(partial, 0o600)
+            os.chmod(target, 0o600)
             src.backup(dst)
         finally:
             dst.close()
-        partial.replace(target)
     finally:
         src.close()
+
+
+def save_copy(label: str, keep: int = 0) -> Path:
+    folder = DB_PATH.parent / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{label}-{datetime.now():%Y%m%d-%H%M%S-%f}.db"
+    partial = target.with_suffix(".partial")
+    try:
+        copy_database(partial)
+        partial.replace(target)
+    finally:
         partial.unlink(missing_ok=True)
+    if keep:
+        for old in sorted(folder.glob(f"{label}-*.db"))[:-keep]:
+            old.unlink(missing_ok=True)
     return target
+
+
+def replace_database(source: Path) -> None:
+    global _write_gen
+    src = sqlite3.connect(str(source))
+    try:
+        dst = sqlite3.connect(str(DB_PATH), timeout=30)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    _write_gen += 1
+    reset_connections()
 
 
 def _invalidate_config() -> None:
@@ -1306,79 +1329,49 @@ def save_cached_apple_ids(mapping: dict[str, str]) -> None:
 
 
 def get_insights(days: int = 30) -> dict[str, Any]:
+    since = int(datetime.now(timezone.utc).timestamp()) - days * 86400 if days > 0 else 0
     with connect_db() as conn:
-        if days > 0:
-            cutoff = datetime.fromtimestamp(
-                datetime.now(timezone.utc).timestamp() - days * 86400, tz=timezone.utc
-            ).isoformat()
-            where = "WHERE status = 'synced' AND created_at >= ?"
-            params: tuple[Any, ...] = (cutoff,)
-            all_where = "WHERE created_at >= ?"
-        else:
-            where = "WHERE status = 'synced'"
-            params = ()
-            all_where = ""
-
-        total_synced = conn.execute(f"SELECT COUNT(*) AS c FROM queue {where}", params).fetchone()["c"]
-        total_attempted = conn.execute(
-            f"SELECT COUNT(*) AS c FROM queue {all_where}" + (" AND" if all_where else " WHERE") + " status IN ('synced', 'skipped', 'failed')",
-            params,
-        ).fetchone()["c"]
-
-        top_artists = [
-            {"artist": r["artist"], "plays": r["plays"]}
-            for r in conn.execute(
-                f"SELECT artist, COUNT(*) AS plays FROM queue {where} GROUP BY artist ORDER BY plays DESC LIMIT 10",
-                params,
-            ).fetchall()
-        ]
-        top_tracks = [
-            {"track": r["track"], "artist": r["artist"], "plays": r["plays"]}
-            for r in conn.execute(
-                f"SELECT track, artist, COUNT(*) AS plays FROM queue {where} GROUP BY track, artist ORDER BY plays DESC LIMIT 10",
-                params,
-            ).fetchall()
-        ]
-        by_source = {
-            r["source"]: r["cnt"]
-            for r in conn.execute(
-                f"SELECT source, COUNT(*) AS cnt FROM queue {where} GROUP BY source",
-                params,
-            ).fetchall()
-        }
-        day_rows = conn.execute(
-            "SELECT DISTINCT substr(created_at, 1, 10) AS d FROM queue WHERE status = 'synced' ORDER BY d DESC LIMIT 90"
+        total = conn.execute("SELECT COUNT(*) AS c FROM plays WHERE played_at >= ?", (since,)).fetchone()["c"]
+        artists = conn.execute(
+            "SELECT artist, COUNT(*) AS plays FROM plays WHERE played_at >= ? "
+            "GROUP BY LOWER(artist) ORDER BY plays DESC, LOWER(artist) LIMIT 10",
+            (since,),
         ).fetchall()
+        tracks = conn.execute(
+            "SELECT track, artist, COUNT(*) AS plays FROM plays WHERE played_at >= ? "
+            "GROUP BY norm_key ORDER BY plays DESC, norm_key LIMIT 10",
+            (since,),
+        ).fetchall()
+        by_source = conn.execute(
+            "SELECT source, COUNT(*) AS plays FROM plays WHERE played_at >= ? GROUP BY source ORDER BY plays DESC",
+            (since,),
+        ).fetchall()
+        heard = {
+            r["d"]
+            for r in conn.execute("SELECT DISTINCT strftime('%Y-%m-%d', played_at, 'unixepoch', 'localtime') AS d FROM plays")
+        }
+        matched = conn.execute(
+            "SELECT COALESCE(SUM(status = 'synced'), 0) AS good, COUNT(*) AS tried FROM queue "
+            "WHERE status IN ('synced', 'skipped', 'failed') AND created_at >= ?",
+            (datetime.fromtimestamp(since, timezone.utc).isoformat(),),
+        ).fetchone()
 
+    day = datetime.now().date()
+    if day.isoformat() not in heard:
+        day -= timedelta(days=1)
     streak = 0
-    if day_rows:
-        today = datetime.now(timezone.utc).date()
-        dates = []
-        for r in day_rows:
-            try:
-                dates.append(datetime.fromisoformat(r["d"]).date())
-            except ValueError:
-                continue
-        if dates and (today - dates[0]).days <= 1:
-            cursor = dates[0]
-            date_set = set(dates)
-            while cursor in date_set:
-                streak += 1
-                cursor = datetime.fromtimestamp(
-                    datetime(cursor.year, cursor.month, cursor.day, tzinfo=timezone.utc).timestamp() - 86400,
-                    tz=timezone.utc,
-                ).date()
-
-    match_rate = round((total_synced / total_attempted) * 100, 1) if total_attempted else 100.0
+    while day.isoformat() in heard:
+        streak += 1
+        day -= timedelta(days=1)
     return {
         "days": days,
-        "total_synced": int(total_synced),
-        "match_rate": match_rate,
+        "plays": int(total),
+        "match_rate": round(matched["good"] / matched["tried"] * 100, 1) if matched["tried"] else None,
         "streak_days": streak,
         "scrobbled_lastfm": scrobble_count(),
-        "by_source": by_source,
-        "top_artists": top_artists,
-        "top_tracks": top_tracks,
+        "by_source": {r["source"]: int(r["plays"]) for r in by_source},
+        "top_artists": [{"artist": r["artist"], "plays": int(r["plays"])} for r in artists],
+        "top_tracks": [{"track": r["track"], "artist": r["artist"], "plays": int(r["plays"])} for r in tracks],
     }
 
 
@@ -1559,25 +1552,6 @@ def prune_old_records(days: int = 90) -> int:
         cur1 = conn.execute("DELETE FROM seen_tracks WHERE first_seen < ?", (cutoff,))
         cur2 = conn.execute("DELETE FROM scrobble_log WHERE created_at < ?", (cutoff,))
         return int(cur1.rowcount + cur2.rowcount)
-
-
-def create_backup_bytes() -> bytes:
-    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-    try:
-        src = sqlite3.connect(str(DB_PATH), timeout=10)
-        dst = sqlite3.connect(str(tmp_path))
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
-        return tmp_path.read_bytes()
-    finally:
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
 
 
 def ensure_default_admin(username: str, password: str) -> None:

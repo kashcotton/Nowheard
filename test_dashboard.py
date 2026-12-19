@@ -1,10 +1,12 @@
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import app
+import backups
 import sources
 import spotify_worker
 import storage
@@ -258,7 +260,11 @@ class AirScrobbleTests(unittest.TestCase):
         item_id = storage.enqueue_track("apple_music", "Nights", "Frank Ocean", dedupe_key="am:ins1")
         storage.finish_queue_item(item_id, "synced", spotify_uri="spotify:track:7eqoqGkKwgOaWNNHx90uEZ")
         insights = storage.get_insights(days=30)
-        self.assertEqual(insights["total_synced"], 1)
+        self.assertEqual(insights["plays"], 0)
+        self.assertEqual(insights["match_rate"], 100.0)
+        storage.record_play("endpoint:navidrome", "Nights", "Frank Ocean", "Blonde", "", "frank ocean::nights", int(time.time()), 300)
+        insights = storage.get_insights(days=30)
+        self.assertEqual((insights["plays"], insights["streak_days"]), (1, 1))
         self.assertEqual(insights["top_artists"][0]["artist"], "Frank Ocean")
 
         http = Mock()
@@ -355,7 +361,7 @@ class AirScrobbleTests(unittest.TestCase):
         pause_res = client.post("/api/control/pause", json={"paused": True}, headers={"X-CSRF-Token": "tok"})
         self.assertTrue(pause_res.json["paused"])
         self.assertEqual(client.get("/api/logs").status_code, 200)
-        self.assertGreater(len(storage.create_backup_bytes()), 1000)
+        self.assertGreater(len(backups.create()), 1000)
 
     def test_encryption_at_rest_and_multi_user_auth(self):
         import security

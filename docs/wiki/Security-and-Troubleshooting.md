@@ -25,3 +25,13 @@ In Coolify, use **Ports Mappings** (or `BIND_IP=100.64.0.1` in `coolify-compose.
 
 ### Scrubbing / Pausing Inside an Apple Music Track
 Apple Music's cloud API (`GET /v1/me/recent/played/tracks`) only reports track changes (including skipping or going back to a previous song), not live playhead seconds or mid-song pause state. For exact second-by-second local playback tracking on macOS, use the native Swift app in `Sources/AirScrobble/`.
+
+## Backup & Restore
+
+Go to **Settings → Backup & Restore**. A backup has your history, settings, library, and accounts.
+
+- **Moving to another server:** add a backup password before downloading, then enter it when you restore. Your saved logins come with you. Without a password, everything else is restored and Nowheard lists the services to connect again. A forgotten backup password can't be recovered.
+- **Restoring on the same server:** no password needed.
+- **If something goes wrong:** Nowheard checks the file before changing anything and keeps a copy of your current data in `data/backups/`. The last three copies are kept. To go back, restore the newest `before-restore-….db` file.
+
+Versions before December 2026 could damage the database if a song was saved during a restore. Update before restoring. Backups made with older versions still work.

@@ -262,16 +262,29 @@
     </section>
 
     <section class="panel p-6 space-y-4">
-      <h2 class="text-[15px] font-semibold">Backup &amp; Restore Database</h2>
-      <p class="text-xs text-ink-2">Download a consistent SQLite backup of your settings, unified library, synced playlists, and listening insights — or restore on a new server.</p>
+      <h2 class="text-[15px] font-semibold">Backup &amp; Restore</h2>
+      <p class="text-xs text-ink-2">A backup has your history, settings, library, and accounts. Add a password if you want to move your saved logins to another server. Without one, you'll sign in to your services again there.</p>
+      <label class="block text-xs text-ink-2">Backup password (optional, 8 characters or more)
+        <input type="password" id="backup-password" class="field mt-1 !block max-w-sm" autocomplete="new-password">
+      </label>
       <div class="flex flex-wrap items-center gap-3">
-        <a href="/api/backup" class="btn-secondary">Download Backup (.db)</a>
+        <button type="button" id="backup-btn" class="btn-secondary">Download Backup</button>
         <label class="btn-secondary cursor-pointer">
-          <span>Restore Backup (.db)</span>
-          <input type="file" id="restore-file" accept=".db" class="hidden">
+          <span>Restore Backup</span>
+          <input type="file" id="restore-file" accept=".db" class="sr-only">
         </label>
-        <span id="restore-msg" class="text-xs font-medium"></span>
       </div>
+      <div id="restore-login" class="hidden space-y-3">
+        <label class="block text-xs text-ink-2">Password for this backup
+          <input type="password" id="restore-password" class="field mt-1 !block max-w-sm" autocomplete="off">
+        </label>
+        <div class="flex flex-wrap gap-3">
+          <button type="button" id="restore-go" class="btn-primary">Restore</button>
+          <button type="button" id="restore-skip" class="btn-secondary">Restore Without Logins</button>
+        </div>
+      </div>
+      <p id="restore-msg" class="text-[13px] font-medium" role="status"></p>
+      <button type="button" id="restore-done" class="btn-primary hidden">Continue</button>
     </section>
 
     <div class="flex items-center gap-4">
@@ -492,19 +505,55 @@ $('copy-badge-btn').addEventListener('click', async () => {
   setTimeout(() => $('copy-badge-btn').textContent = 'Copy', 1500);
 });
 
-$('restore-file').addEventListener('change', async e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const msg = $('restore-msg');
-  msg.textContent = 'Restoring...';
-  msg.className = 'text-xs font-medium text-ink-2';
-  const fd = new FormData();
-  fd.append('file', file);
-  const r = await fetch('/api/restore', { method: 'POST', body: fd });
-  const j = await r.json();
-  msg.textContent = j.ok ? 'Database restored. Reloading...' : (j.error || 'Restore failed.');
-  msg.className = 'text-xs font-medium ' + (j.ok ? 'text-green' : 'text-red');
-  if (j.ok) setTimeout(() => location.reload(), 1200);
+let restoreFile = null;
+function backupMessage(text, kind = 'text-ink-2') {
+  $('restore-msg').textContent = text;
+  $('restore-msg').className = 'text-[13px] font-medium ' + kind;
+}
+$('backup-btn').addEventListener('click', async () => {
+  const password = $('backup-password').value;
+  if (password && password.length < 8) return backupMessage('Use at least 8 characters for the backup password.', 'text-red');
+  $('backup-btn').disabled = true;
+  backupMessage('Preparing your backup…');
+  try {
+    const r = await fetch('/api/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+    if (!r.ok) return backupMessage((await r.json()).error || 'Couldn’t make a backup.', 'text-red');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = 'nowheard-backup-' + new Date().toLocaleDateString('sv') + '.db';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    backupMessage(password ? 'Backup downloaded. Keep the password safe. It can’t be recovered.' : 'Backup downloaded.', 'text-green');
+  } catch (e) {
+    backupMessage('Couldn’t make a backup. Try again.', 'text-red');
+  } finally {
+    $('backup-btn').disabled = false;
+  }
 });
+async function restoreBackup(extra = {}) {
+  const fd = new FormData();
+  fd.append('file', restoreFile);
+  Object.entries(extra).forEach(([k, v]) => fd.append(k, v));
+  backupMessage('Restoring…');
+  let j;
+  try { j = await (await fetch('/api/restore', { method: 'POST', body: fd })).json(); } catch (e) { j = { error: 'The restore was interrupted. Reload the page to check your data.' }; }
+  $('restore-login').classList.toggle('hidden', !j.needs_password);
+  if (!j.ok) return backupMessage(j.error || 'Restore failed.', j.needs_password && !extra.password ? 'text-ink' : 'text-red');
+  const again = (j.reconnect || []).length ? ' These need setting up again: ' + j.reconnect.join(', ') + '.' : '';
+  backupMessage('Backup restored.' + again + ' You may need to sign in with the account from that backup.', 'text-green');
+  $('restore-done').classList.remove('hidden');
+}
+$('restore-file').addEventListener('change', (e) => {
+  restoreFile = e.target.files[0];
+  e.target.value = '';
+  if (restoreFile && confirm('Replace everything here with this backup? A copy of your current data is kept on the server first.')) restoreBackup();
+});
+$('restore-go').addEventListener('click', () => {
+  if (!$('restore-password').value) return $('restore-password').focus();
+  restoreBackup({ password: $('restore-password').value });
+});
+$('restore-password').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('restore-go').click(); } });
+$('restore-skip').addEventListener('click', () => restoreBackup({ skip_logins: '1' }));
+$('restore-done').addEventListener('click', () => location.reload());
 </script>
 {% endblock %}

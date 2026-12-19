@@ -105,7 +105,7 @@ class SongKeyUpgradeTests(StorageCase):
 
     def test_nothing_changes_when_the_backup_fails(self):
         self._old_database()
-        with patch.object(storage, "_backup_before_upgrade", side_effect=OSError("disk full")), self.assertLogs("nowheard.storage", "ERROR"):
+        with patch.object(storage, "save_copy", side_effect=OSError("disk full")), self.assertLogs("nowheard.storage", "ERROR"):
             storage.db_init()
         with storage.connect_db() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM plays WHERE norm_key = '::'").fetchone()[0], 2)

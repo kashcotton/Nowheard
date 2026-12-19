@@ -11,16 +11,12 @@ import logging
 import os
 import re
 import secrets
-import shutil
-import sqlite3
 import sys
-import tempfile
 import threading
 import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from pathlib import Path
 from typing import Optional
 
 import requests
@@ -41,6 +37,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import discord_rpc
+import backups
 import importer
 import pipeline
 import security
@@ -606,44 +603,37 @@ def api_override_track():
     return jsonify({"ok": True, "spotify_id": sp_id, "spotify_uri": uri})
 
 
-@app.route("/api/backup")
+@app.route("/api/backup", methods=["GET", "POST"])
 @admin_required
 def api_backup():
-    raw = storage.create_backup_bytes()
+    password = str((request.get_json(silent=True) or {}).get("password") or "") if request.method == "POST" else ""
+    try:
+        raw = backups.create(password)
+    except backups.BackupError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    name = f"nowheard-backup-{datetime.now():%Y-%m-%d}.db"
     return Response(
         raw,
         mimetype="application/x-sqlite3",
-        headers={"Content-Disposition": "attachment; filename=airscrobble-backup.db"},
+        headers={"Content-Disposition": f"attachment; filename={name}", "Cache-Control": "no-store"},
     )
 
 
 @app.route("/api/restore", methods=["POST"])
 @admin_required
 def api_restore():
-    f = request.files.get("file")
-    if not f:
-        return jsonify({"ok": False, "error": "Upload a .db backup file."}), 400
-    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-        f.save(tmp_path)
+    upload = request.files.get("file")
+    if not upload:
+        return jsonify({"ok": False, "error": "Choose a backup file first."}), 400
     try:
-        conn = sqlite3.connect(str(tmp_path))
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        conn.close()
-        if "config" not in tables or "queue" not in tables:
-            return jsonify({"ok": False, "error": "File is not a valid AirScrobble database."}), 400
-        storage.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(tmp_path, storage.DB_PATH)
-        storage.db_init()
-        signal_restart()
-        return jsonify({"ok": True})
-    except Exception as exc:
-        return jsonify({"ok": False, "error": str(exc)}), 400
-    finally:
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
+        reconnect = backups.restore(upload, request.form.get("password", ""), request.form.get("skip_logins") == "1")
+    except backups.BackupError as exc:
+        return jsonify({"ok": False, "error": str(exc), "needs_password": exc.needs_password}), 400
+    except Exception:
+        log.exception("Restore failed")
+        return jsonify({"ok": False, "error": "The restore didn't finish. Check the logs for details."}), 500
+    signal_restart()
+    return jsonify({"ok": True, "reconnect": reconnect})
 
 
 @app.route("/api/seek", methods=["POST"])
@@ -798,6 +788,26 @@ def _fetch_badge_art_data_uri(artwork_url: str, artist: str, track: str) -> str:
         return ""
 
 
+_SOURCE_LABELS = {
+    "apple_music": "Apple Music",
+    "lastfm": "Last.fm",
+    "listenbrainz": "ListenBrainz",
+    "plex": "Plex",
+    "jellyfin": "Jellyfin",
+    "subsonic": "Navidrome",
+    "webscrobbler": "Web Scrobbler",
+    "spotify": "Spotify",
+    "maloja": "Maloja",
+}
+
+
+def _source_label(source: str) -> str:
+    base, _, sub = (source or "").lower().partition(":")
+    if base in ("import", "endpoint"):
+        return _SOURCE_LABELS.get(sub) or sub.capitalize() or APP_NAME
+    return _SOURCE_LABELS.get(base, APP_NAME)
+
+
 @app.route("/badge.svg")
 def badge_svg():
     expected = storage.get_config("badge_token")
@@ -824,28 +834,13 @@ def badge_svg():
         raw_art = str(st.get("artwork") or "")
         raw_source = str(st.get("source") or "")
     else:
-        hist = storage.list_history(limit=1)
-        if hist:
-            last = hist[0]
-            raw_track = str(last.get("track") or "")
-            raw_artist = str(last.get("artist") or "")
-            raw_album = str(last.get("album") or "")
-            raw_art = str(last.get("artwork") or "")
-            raw_source = str(last.get("source") or "")
-            played_ts = str(last.get("completed") or last.get("created") or "")
+        last = next(iter(storage.list_plays(limit=1)), None)
+        if last:
+            raw_track, raw_artist, raw_album = last["track"], last["artist"], last["album"]
+            raw_art, raw_source = last["artwork"], last["source"]
+            played_ts = datetime.fromtimestamp(last["played_at"], timezone.utc).isoformat()
 
-    src_map = {
-        "apple_music": "Apple Music",
-        "lastfm": "Last.fm",
-        "listenbrainz": "ListenBrainz",
-        "plex": "Plex",
-        "jellyfin": "Jellyfin",
-        "subsonic": "Navidrome",
-        "webscrobbler": "WebScrobbler",
-        "webhook": "AirScrobble",
-    }
-    source_base = raw_source.split(":")[0].lower() if raw_source else ""
-    source_label = src_map.get(source_base, "AirScrobble")
+    source_label = _source_label(raw_source)
 
     if raw_track:
         track = html.escape(raw_track[:34] + ("…" if len(raw_track) > 34 else ""))
@@ -853,7 +848,7 @@ def badge_svg():
         subtitle = html.escape(sub_raw[:42] + ("…" if len(sub_raw) > 42 else ""))
     else:
         track = "Nothing playing"
-        subtitle = "AirScrobble"
+        subtitle = APP_NAME
 
     art_uri = _fetch_badge_art_data_uri(raw_art, raw_artist, raw_track) if raw_track else ""
 
@@ -902,7 +897,7 @@ def badge_svg():
     else:
         title_y = 41
         sub_y = 61
-        meta_text = f"Played {_format_relative_time(played_ts)} · {source_label}" if raw_track else "Idle · AirScrobble"
+        meta_text = f"Played {_format_relative_time(played_ts)} · {source_label}" if raw_track else f"Idle · {APP_NAME}"
         footer_layer = (
             f'<text x="104" y="83" fill="rgba(255,255,255,0.46)" font-family="-apple-system,BlinkMacSystemFont,Helvetica Neue,Arial,sans-serif" font-size="12" font-weight="500">{html.escape(meta_text)}</text>'
         )
@@ -910,7 +905,7 @@ def badge_svg():
     aria_desc = html.escape(
         f"{'Now playing' if is_syncing else 'Last played'} {raw_track} by {raw_artist}"
         if raw_track
-        else "AirScrobble idle"
+        else f"{APP_NAME} idle"
     )
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="440" height="104" viewBox="0 0 440 104" role="img" aria-label="{aria_desc}">'
@@ -1133,6 +1128,9 @@ def api_insights():
     except ValueError:
         days = 30
     data = storage.get_insights(days=days)
+    cfg = storage.get_all_config()
+    if not cfg.get("spotify_sp_dc") or cfg.get("client_spotify_enabled", "1") == "0":
+        data["match_rate"] = None
     _attach_artist_images(data.get("top_artists") or [])
     return jsonify(data)
 
@@ -2959,11 +2957,25 @@ def _run_poller(name: str, fn, cfg: dict) -> int:
         return 0
 
 
+def _retry_failed_scrobbles(cfg: dict[str, str]) -> None:
+    try:
+        recovered = pipeline.process_due_dlq(cfg, _lastfm_client, _listenbrainz_client, _maloja_client)
+    except Exception as exc:
+        log.warning("Retrying failed scrobbles didn't work: %s", exc)
+        return
+    if recovered > 0:
+        log.info("Recovered %d failed scrobble(s).", recovered)
+        notify_state_change()
+
+
 def source_poller_loop() -> None:
-    last_dlq_check = 0.0
+    next_retry = 0.0
     pool = None
     while True:
         cfg = storage.get_all_config()
+        if time.monotonic() >= next_retry:
+            _retry_failed_scrobbles(cfg)
+            next_retry = time.monotonic() + 60
         jobs = _active_pollers(cfg)
         if not jobs:
             _restart_event.wait(timeout=10)
@@ -2988,18 +3000,6 @@ def source_poller_loop() -> None:
                     added += fut.result(timeout=120)
                 except Exception as exc:
                     log.warning("Poller error: %s", exc)
-
-        if (time.monotonic() - last_dlq_check) >= 60:
-            last_dlq_check = time.monotonic()
-            try:
-                recovered = pipeline.process_due_dlq(
-                    cfg, _lastfm_client, _listenbrainz_client, _maloja_client
-                )
-                if recovered > 0:
-                    log.info("Recovered %d scrobble(s) from Dead Letter Queue.", recovered)
-                    notify_state_change()
-            except Exception as exc:
-                log.warning("DLQ processor error: %s", exc)
 
         if added > 0:
             log.info("Queued %d new track(s).", added)
