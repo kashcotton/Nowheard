@@ -179,6 +179,9 @@
     <h1 class="large-title">You're All Set</h1>
     <p class="subhead mt-2 mb-7">Play a song. It shows up on Listen Now right away and gets scrobbled once you've heard half of it.</p>
     <div id="summary" class="list text-left mb-7"></div>
+    <div class="list text-left">
+      <a href="/demo/move" id="move-in" class="row"><span class="flex-1 min-w-0"><span class="block font-medium">Bring your listening history</span><span class="block text-[13px] text-ink-2">From Last.fm, Spotify, or ListenBrainz</span></span><span class="chevron"></span></a>
+    </div>
   </section>
 
   <div class="flex items-center justify-between gap-3 mt-10">
@@ -511,6 +514,7 @@ $('next').addEventListener('click', async () => {
   show(STEPS[STEPS.indexOf(step) + 1]);
 });
 $('back').addEventListener('click', () => show(STEPS[Math.max(0, STEPS.indexOf(currentStep()) - 1)]));
+$('move-in').addEventListener('click', async (e) => { e.preventDefault(); await save({ setup_completed: true }); location.href = $('move-in').href; });
 $('skip').addEventListener('click', async (e) => { e.preventDefault(); await save({ setup_completed: true }); location.href = '/'; });
 
 async function refreshState() { state = await json('/api/setup/state'); return state; }

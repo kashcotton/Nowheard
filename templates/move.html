@@ -1,0 +1,287 @@
+{% extends "base.html" %}
+{% block title %}Your History — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% set is_admin = current_user and current_user.role == 'admin' %}
+<div class="max-w-[640px] mx-auto space-y-8">
+  <header>
+    <a href="/scrobbles" class="btn-plain !px-0 text-[15px]">‹ Scrobbles</a>
+    <h1 class="large-title mt-1">Your History</h1>
+    <p id="subtitle" class="subhead mt-1 tabular">Bring in years of listening, or take it all with you.</p>
+  </header>
+
+  {% if is_admin %}
+  <div id="job" aria-live="polite"></div>
+
+  <section id="bring-in" aria-labelledby="in-title">
+    <h2 id="in-title" class="title-2 mb-3">Bring It In</h2>
+    <label id="drop" class="card block p-8 text-center cursor-pointer border-2 border-dashed border-sep focus-within:border-accent transition-colors">
+      <input id="files" type="file" multiple accept=".zip,.json,.jsonl,.csv" class="sr-only">
+      <span class="block text-[17px] font-semibold">Choose a file or drop it here</span>
+      <span class="block text-[14px] text-ink-2 mt-1">Exports from Last.fm, Spotify, ListenBrainz, or Nowheard. Zip files are fine.</span>
+    </label>
+    <p id="file-error" class="hidden mt-2 px-4 text-[13px] font-medium text-red" role="alert"></p>
+
+    <div class="list mt-4">
+      <details class="group border-b border-sep last:border-0">
+        <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">From a Last.fm account</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
+        <form class="px-4 pb-4 space-y-3" data-online="lastfm">
+          <label class="block text-[13px] text-ink-2">Username<input name="username" class="field mt-1" autocapitalize="none" autocomplete="off" spellcheck="false" required></label>
+          <label class="block text-[13px] text-ink-2">Last.fm Pro API key<input name="api_key" class="field mt-1 font-mono" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+          <p class="text-[13px] text-ink-2">Last.fm only lets keys from Pro accounts read your history. If you have Pro, <a class="text-accent" href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">create a key</a>. If not, use a Last.fm export file above.</p>
+          <p class="hidden text-[13px] font-medium text-red" role="alert" data-error></p>
+          <button class="btn-accent">Find My Scrobbles</button>
+        </form>
+      </details>
+      <details class="group border-b border-sep last:border-0">
+        <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">From a ListenBrainz account</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
+        <form class="px-4 pb-4 space-y-3" data-online="listenbrainz">
+          <label class="block text-[13px] text-ink-2">Username<input name="username" class="field mt-1" autocapitalize="none" autocomplete="off" spellcheck="false" required></label>
+          <p class="text-[13px] text-ink-2">ListenBrainz history is public, so there's nothing to sign in to.</p>
+          <p class="hidden text-[13px] font-medium text-red" role="alert" data-error></p>
+          <button class="btn-accent">Find My Listens</button>
+        </form>
+      </details>
+      <details class="group border-b border-sep last:border-0">
+        <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">How to get your Last.fm history without an API key</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
+        <ol class="px-4 pb-3 pl-9 list-decimal space-y-1.5 text-[14px] text-ink-2">
+          <li>In your <a class="text-accent" href="https://www.last.fm/settings/privacy" target="_blank" rel="noopener">Last.fm privacy settings</a>, turn off <strong class="text-ink">Hide recent listening information</strong>.</li>
+          <li>Open this <a class="text-accent" href="https://mainstream.ghan.nl/export.html" target="_blank" rel="noopener">free Last.fm export page</a> and enter your username. It never needs your password.</li>
+          <li>Choose <strong class="text-ink">Scrobbles</strong> and <strong class="text-ink">CSV</strong>, then press <strong class="text-ink">Go</strong>. Keep the page open until the file downloads.</li>
+          <li>Drop that file here.</li>
+        </ol>
+        <p class="px-4 pb-4 text-[13px] text-ink-2">The export page is run by someone else, not by Nowheard or Last.fm. If it's down, the <a class="text-accent" href="https://nowheard.pages.dev/wiki#lastfm-export" target="_blank" rel="noopener">full guide</a> has other ways.</p>
+      </details>
+      <details class="group border-b border-sep last:border-0">
+        <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">How to get your Spotify history</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
+        <ol class="px-4 pb-4 pl-9 list-decimal space-y-1.5 text-[14px] text-ink-2">
+          <li>Open your <a class="text-accent" href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener">Spotify privacy page</a>.</li>
+          <li>Request <strong class="text-ink">Extended streaming history</strong>. Account data alone only covers the past year.</li>
+          <li>Spotify emails you a zip file, which can take several weeks. Drop that zip here as it is.</li>
+        </ol>
+      </details>
+    </div>
+    <p class="group-footer">Plays you already have are skipped. Nothing you import is sent to Last.fm, Spotify, or anywhere else.</p>
+  </section>
+  {% endif %}
+
+  <section aria-labelledby="out-title">
+    <h2 id="out-title" class="title-2 mb-3">Take It With You</h2>
+    <div class="list">
+      <a class="row" href="/api/export?format=csv" download><span class="flex-1 min-w-0"><span class="block font-medium">Spreadsheet</span><span class="block text-[13px] text-ink-2">CSV, for Excel, Numbers, or Google Sheets</span></span><span class="text-accent text-[15px]">Download</span></a>
+      <a class="row" href="/api/export?format=json" download><span class="flex-1 min-w-0"><span class="block font-medium">Nowheard file</span><span class="block text-[13px] text-ink-2">JSON, for moving to another Nowheard server</span></span><span class="text-accent text-[15px]">Download</span></a>
+      <a class="row" href="/api/export?format=listenbrainz" download><span class="flex-1 min-w-0"><span class="block font-medium">ListenBrainz format</span><span class="block text-[13px] text-ink-2">JSON Lines, for apps that read ListenBrainz data</span></span><span class="text-accent text-[15px]">Download</span></a>
+    </div>
+    <p class="group-footer">Every scrobble is included. Your passwords and connected accounts are not.</p>
+  </section>
+
+  {% if is_admin %}
+  <section id="past" class="hidden" aria-labelledby="past-title">
+    <h2 id="past-title" class="title-2 mb-3">Past Imports</h2>
+    <div id="past-list" class="list"></div>
+  </section>
+  {% endif %}
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const { esc, number, json, toast } = NH;
+const isAdmin = {{ 'true' if is_admin else 'false' }};
+const KINDS = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz' };
+const MY_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const plural = (n, one, many) => `${number(n)} ${n === 1 ? one : many || one + 's'}`;
+const day = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+let timer = null;
+let shown = '';
+let dismissed = 0;
+
+const title = (j) => (KINDS[j.kind] ? `${KINDS[j.kind]}: ${j.label}` : j.label);
+const call = (id, what, body = {}) => json(`/api/import/${id}/${what}`, { method: 'POST', body });
+
+function panel(j, heading, inner) {
+  return `<section class="card p-5 space-y-4" aria-labelledby="job-title"><div><h2 id="job-title" class="text-[19px] font-semibold">${heading}</h2><p class="text-[14px] text-ink-2 break-words">${esc(title(j))}</p></div>${inner}</section>`;
+}
+
+const bar = '<div class="progress" id="job-progress" role="progressbar" aria-label="Import progress" aria-valuemin="0" aria-valuemax="100"><span id="job-bar" class="!bg-accent" style="width:0%"></span></div>';
+const fact = (label, value) => `<div class="row"><span class="flex-1 text-ink-2">${label}</span><span class="font-medium tabular text-right">${value}</span></div>`;
+const button = (act, label, kind = 'btn-secondary') => `<button type="button" class="${kind}" data-act="${act}">${label}</button>`;
+
+function readyPanel(j) {
+  const s = j.summary;
+  const fresh = Math.max(0, s.plays - s.duplicates);
+  const left = [[s.short, 'under 30 seconds'], [s.other, 'podcasts or other non-music'], [s.bad, 'missing a song, artist, or date']].filter(([n]) => n);
+  const zone = s.local_time && MY_ZONE !== 'UTC' ? `<label class="block text-[13px] text-ink-2">The dates in this file don't say which time zone they use. Most Last.fm exports use UTC.
+      <select id="zone" class="field mt-1"><option value="UTC"${s.zone !== MY_ZONE ? ' selected' : ''}>UTC</option><option value="${esc(MY_ZONE)}"${s.zone === MY_ZONE ? ' selected' : ''}>${esc(MY_ZONE.replace(/_/g, ' '))}</option></select></label>` : '';
+  return panel(j, fresh ? `${plural(fresh, 'new play')} found` : 'You already have all of these', `
+    <div class="list !shadow-none bg-fill">
+      ${fact('Looks like', esc(s.format))}
+      ${fact('Dates', `${day(s.first)} – ${day(s.last)}`)}
+      ${fact('Plays in the file', number(s.plays))}
+      ${fact('Already here', number(s.duplicates))}
+      ${left.map(([n, why]) => fact(`Left out: ${why}`, number(n))).join('')}
+    </div>
+    <div><p class="group-header">First few</p><div class="list !shadow-none bg-fill">${s.sample.map((p) => `<div class="row"><span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(p.track)}</span><span class="block text-[13px] text-ink-2 truncate">${esc(p.artist)}</span></span><span class="text-[13px] text-ink-2 tabular">${new Date(p.played_at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span></div>`).join('')}</div></div>
+    ${zone}
+    <div class="flex gap-3">${fresh ? button('start', 'Import', 'btn-accent') : ''}${button('discard', fresh ? 'Cancel' : 'Done')}</div>`);
+}
+
+function columnsPanel(j) {
+  const rows = j.summary.rows;
+  const guess = j.summary.guess || {};
+  const options = (field) => `<option value="">Choose…</option>` + rows[0].map((name, i) => `<option value="${i}"${guess[field] === i ? ' selected' : ''}>${i + 1}. ${esc(name || 'Blank')}</option>`).join('');
+  const pick = (field, label) => `<label class="row"><span class="w-20 shrink-0 text-ink-2">${label}</span><select data-col="${field}" class="flex-1 min-w-0 bg-transparent outline-none">${options(field)}</select></label>`;
+  return panel(j, 'Match the columns', `
+    <div class="overflow-x-auto rounded-[10px] bg-fill"><table class="w-full text-[13px]"><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td class="px-3 py-2 whitespace-nowrap">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="list !shadow-none bg-fill">${pick('track', 'Song')}${pick('artist', 'Artist')}${pick('time', 'Date')}${pick('album', 'Album')}</div>
+    <label class="flex items-center gap-3 text-[14px]"><input type="checkbox" id="has-header" checked> The first row is column names</label>
+    <p id="col-error" class="${j.error ? '' : 'hidden'} text-[13px] font-medium text-red" role="alert">${esc(j.error)}</p>
+    <div class="flex gap-3">${button('columns', 'Continue', 'btn-accent')}${button('discard', 'Cancel')}</div>`);
+}
+
+function jobPanel(j) {
+  if (j.status === 'scanning') return panel(j, 'Reading your file…', `${bar}<div class="flex items-center justify-between gap-3"><p id="job-detail" class="text-[14px] text-ink-2 tabular"></p>${button('stop', 'Cancel')}</div>`);
+  if (j.status === 'running') return panel(j, 'Importing…', `${bar}<div class="flex items-center justify-between gap-3"><p id="job-detail" class="text-[14px] text-ink-2 tabular"></p>${button('stop', 'Stop')}</div><p class="text-[13px] text-ink-2">You can leave this page. It keeps going, even after a restart.</p>`);
+  if (j.status === 'ready') return readyPanel(j);
+  if (j.status === 'columns' || (j.status === 'error' && !j.scanned && j.summary.rows)) return columnsPanel(j);
+  if (j.status === 'done') return panel(j, `${plural(j.added, 'play')} added`, `<p class="text-[14px] text-ink-2">${j.scanned > j.added ? `${number(j.scanned - j.added)} skipped because they were already here or couldn't be used.` : 'Everything came across.'}</p><div class="flex gap-3"><a href="/replay" class="btn-accent">See Your Replay</a>${button('dismiss', 'Done')}</div>`);
+  return panel(j, j.status === 'paused' ? 'Import stopped' : j.added ? 'Import interrupted' : 'That didn’t work', `
+    ${j.error ? `<p class="text-[14px] text-red font-medium" role="alert">${esc(j.error)}</p>` : ''}
+    ${j.added ? `<p class="text-[14px] text-ink-2">${plural(j.added, 'play')} added so far.</p>` : ''}
+    <div class="flex flex-wrap gap-3">${j.can_resume && (j.added || j.summary.plays || KINDS[j.kind]) ? button('start', j.added ? 'Resume' : 'Try Again', 'btn-accent') : ''}${j.can_undo ? button('undo', 'Undo Import') : button('discard', 'OK')}</div>`);
+}
+
+function renderProgress(j) {
+  const total = j.status === 'running' ? j.total : 0;
+  const pct = total ? Math.min(100, Math.round((j.scanned / total) * 100)) : 0;
+  if ($('job-progress')) {
+    $('job-bar').style.width = `${total ? pct : 8}%`;
+    if (total) $('job-progress').setAttribute('aria-valuenow', pct); else $('job-progress').removeAttribute('aria-valuenow');
+  }
+  if ($('job-detail')) $('job-detail').textContent = j.status === 'running' ? `${number(j.added)} added, ${number(j.scanned)}${total ? ` of ${number(total)}` : ''} checked` : j.total ? `${plural(j.total, 'play')} so far` : '';
+}
+
+function renderPast(items) {
+  const past = items.filter((j) => j.status === 'done' || j.status === 'undone' || ((j.status === 'paused' || j.status === 'error') && j.added));
+  $('past').classList.toggle('hidden', !past.length);
+  const html = past.map((j) => {
+    const what = j.status === 'undone' ? 'Undone' : `${plural(j.added, 'play')}${j.status === 'done' ? '' : ', unfinished'}`;
+    return `<div class="row"><span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(title(j))}</span><span class="block text-[13px] text-ink-2">${day(j.created_at)} · ${what}</span></span>${j.can_resume && j.status !== 'done' ? `<button type="button" class="btn-plain" data-act="start" data-id="${j.id}">Resume</button>` : ''}${j.can_undo ? `<button type="button" class="btn-plain" data-act="undo" data-id="${j.id}">Undo</button>` : ''}</div>`;
+  }).join('');
+  if ($('past-list').innerHTML !== html) $('past-list').innerHTML = html;
+}
+
+let jobs = [];
+async function refresh() {
+  clearTimeout(timer);
+  const d = await json('/api/import');
+  jobs = d.items || [];
+  if (d.plays) $('subtitle').textContent = `${plural(d.plays, 'scrobble')} saved here.`;
+  if (!isAdmin) return;
+  const busy = jobs.find((j) => j.status === 'running' || j.status === 'scanning');
+  const top = jobs[0];
+  const recent = top && top.id !== dismissed && top.status !== 'undone' && (top.status !== 'done' || Date.now() / 1000 - top.updated_at < 120);
+  const j = busy || (recent ? top : null);
+  const state = j ? [j.id, j.status, j.error, j.summary.zone].join('|') : '';
+  if (state !== shown) {
+    shown = state;
+    $('job').innerHTML = j ? jobPanel(j) : '';
+    $('job').dataset.id = j ? j.id : '';
+  }
+  if (j) renderProgress(j);
+  $('bring-in').classList.toggle('hidden', !!busy || !!(j && (j.status === 'ready' || j.status === 'columns')));
+  renderPast(jobs);
+  if (busy) timer = setTimeout(refresh, 1000);
+}
+
+function problem(el, message) {
+  el.textContent = message || '';
+  el.classList.toggle('hidden', !message);
+}
+
+async function act(id, what) {
+  const j = jobs.find((x) => x.id === id);
+  let d;
+  if (what === 'dismiss') { dismissed = id; return refresh(); }
+  if (what === 'stop') d = await json('/api/import/stop', { method: 'POST', body: {} });
+  if (what === 'start') d = await call(id, 'start');
+  if (what === 'discard') d = await json(`/api/import/${id}`, { method: 'DELETE' });
+  if (what === 'undo') {
+    if (!confirm(`Remove the ${plural(j.added, 'play')} added by this import? Any edits you made to them go too. Everything else stays.`)) return;
+    d = await call(id, 'undo');
+    if (d.ok) toast(`Removed ${plural(d.removed, 'play')}`);
+  }
+  if (what === 'columns') {
+    const columns = {};
+    document.querySelectorAll('[data-col]').forEach((s) => { if (s.value !== '') columns[s.dataset.col] = Number(s.value); });
+    if (!['track', 'artist', 'time'].every((k) => k in columns)) return problem($('col-error'), 'Choose the song, artist, and date columns.');
+    d = await call(id, 'columns', { columns, header: $('has-header').checked });
+    shown = '';
+  }
+  if (d && !d.ok) toast(d.error || 'That didn’t work.', false);
+  return refresh();
+}
+
+async function upload(list) {
+  if (!list.length) return;
+  const form = new FormData();
+  [...list].forEach((f) => form.append('files', f));
+  problem($('file-error'), '');
+  $('drop').setAttribute('aria-busy', 'true');
+  $('drop').classList.add('opacity-50', 'pointer-events-none');
+  let d;
+  try { d = await json('/api/import/upload', { method: 'POST', body: form }); } catch (e) { d = { ok: false, error: 'The upload was interrupted. Try again.' }; }
+  $('drop').removeAttribute('aria-busy');
+  $('drop').classList.remove('opacity-50', 'pointer-events-none');
+  $('files').value = '';
+  if (!d.ok) return problem($('file-error'), d.error || 'That file couldn’t be uploaded. It may be too large for your server’s proxy.');
+  await refresh();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+if (isAdmin) {
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    b.disabled = true;
+    act(Number(b.dataset.id || $('job').dataset.id), b.dataset.act).finally(() => { b.disabled = false; });
+  });
+  $('job').addEventListener('change', async (e) => {
+    if (e.target.id !== 'zone') return;
+    const d = await call(Number($('job').dataset.id), 'columns', { zone: e.target.value });
+    if (!d.ok) toast(d.error, false);
+    shown = '';
+    refresh();
+  });
+  $('files').addEventListener('change', (e) => upload(e.target.files));
+  ['dragover', 'dragenter'].forEach((n) => $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.add('border-accent'); }));
+  ['dragleave', 'drop'].forEach((n) => $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.remove('border-accent'); }));
+  $('drop').addEventListener('drop', (e) => upload(e.dataTransfer.files));
+
+  document.querySelectorAll('[data-online]').forEach((form) => form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = form.querySelector('[data-error]');
+    const go = form.querySelector('button');
+    const body = { source: form.dataset.online, ...Object.fromEntries(new FormData(form)) };
+    problem(err, '');
+    go.disabled = true;
+    try {
+      const found = await json('/api/import', { method: 'POST', body: { ...body, preview: true } });
+      if (!found.ok) return problem(err, found.error || 'Couldn’t reach that account.');
+      if (!found.plays) return problem(err, 'That account has no public listening history.');
+      if (!confirm(`Found ${plural(found.plays, 'play')}. Import them now? Plays you already have are skipped.`)) return;
+      const d = await json('/api/import', { method: 'POST', body });
+      if (!d.ok) return problem(err, d.error);
+      await refresh();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally { go.disabled = false; }
+  }));
+  json('/api/setup/state').then((st) => {
+    const v = st.values || {};
+    document.querySelector('[data-online=lastfm] [name=username]').value = v.lastfm_username || '';
+    document.querySelector('[data-online=listenbrainz] [name=username]').value = v.listenbrainz_username || '';
+    if (v.lastfm_api_key_set) document.querySelector('[name=api_key]').placeholder = 'Saved';
+  });
+}
+refresh();
+</script>
+{% endblock %}

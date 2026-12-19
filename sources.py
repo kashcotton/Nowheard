@@ -4,7 +4,6 @@ import hashlib
 import logging
 import re
 import time
-import unicodedata
 import urllib.parse
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -12,6 +11,7 @@ from typing import Any, Optional
 import jwt
 import requests
 
+import songkeys
 import storage
 
 log = logging.getLogger("airscrobble.sources")
@@ -66,14 +66,7 @@ def _format_apple_artwork(artwork_obj: Optional[dict[str, Any]], size: int = 300
 
 
 def normalize_scrobble_key(artist: str, track: str) -> str:
-    def clean(val: str) -> str:
-        s = unicodedata.normalize("NFKD", val or "").encode("ascii", "ignore").decode("ascii").lower()
-        s = re.sub(r"\s*[\(\[].*?(feat\.?|ft\.?|remaster|deluxe|bonus|version|edit|explicit).*?[\)\]]", "", s)
-        s = re.sub(r"\b(feat\.?|ft\.?)\s+.*$", "", s)
-        s = re.sub(r"[^a-z0-9\s]", " ", s)
-        return re.sub(r"\s+", " ", s).strip()
-
-    return f"{clean(artist)}::{clean(track)}"
+    return songkeys.song_key(artist or "", track or "")
 
 
 def sign_lastfm_params(params: dict[str, str], api_secret: str) -> str:

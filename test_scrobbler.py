@@ -530,7 +530,7 @@ class FeatureEndpointTests(ScrobblerTestBase):
         self.assertEqual(summary["today_plays"] + summary["week_plays"] >= 3, True)
 
     def test_pages_render(self):
-        for path in ("/", "/scrobbles", "/replay", "/setup", "/pipeline", "/settings", "/insights", "/library", "/blends", "/logs", "/account"):
+        for path in ("/", "/scrobbles", "/move", "/replay", "/setup", "/pipeline", "/settings", "/insights", "/library", "/blends", "/logs", "/account"):
             res = self.client.get(path)
             self.assertIn(res.status_code, (200, 302), path)
             if res.status_code == 200:

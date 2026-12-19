@@ -10,7 +10,7 @@
 </p>
 
 > [!NOTE]
-> **Last.fm Pro:** sending scrobbles *to* Last.fm is free with any account. Reading your plays *from* Last.fm (using it as a source, or importing history) needs an API key from an account with Last.fm Pro, which is a Last.fm rule. Without Pro, use ListenBrainz. It's free both ways.
+> **Last.fm Pro:** sending scrobbles *to* Last.fm is free with any account. Reading your plays *from* a Last.fm account (as a source, or to import history) needs an API key from an account with Last.fm Pro. Without Pro, you can still [bring over your whole Last.fm history with a file](docs/wiki/Moving-Your-History.md#export-your-lastfm-history-without-an-api-key), or use ListenBrainz, which is free both ways.
 
 <p align="center">
   <a href="https://nowheard.pages.dev/demo">Live Demo</a> ·
@@ -45,7 +45,8 @@ Nowheard solves this cleanly: it runs headless on any `amd64` or `arm64` Docker 
 | **Guided Setup** | First launch asks you to create an account (no default password), then a step-by-step setup asks where you listen, connects and tests each service, and turns on Discord. Reopen it any time from **Setup Guide**. |
 | **Listen Now** | See the song playing right now on any source, with artwork, live progress, Discord status, today's and this week's listening, and recent scrobbles. |
 | **Replay** | Your own year in music for the last 7 or 30 days, any month, or any year: minutes listened, top artists, songs and albums, listening clock, daily chart, best streak, artist photos, a shareable image, and a story-style Replay video (1080×1920 MP4 with a song preview soundtrack) you can save or post. |
-| **Scrobble Editor & Import** | Search your whole history, fix a title or artist, change the time, delete mistakes, or resend a play to every service. Import your full Last.fm or ListenBrainz history without creating duplicates. |
+| **Scrobble Editor** | Search your whole history, fix a title or artist, change the time, delete mistakes, or resend a play to every service. |
+| **Move In, Move Out** | Bring your history from Last.fm, Spotify, ListenBrainz, or any CSV, with a preview before anything is added. Imports skip duplicates, survive restarts, and can be undone. Export every scrobble any time. [How it works](docs/wiki/Moving-Your-History.md). |
 | **Discord Status** | "Listening to" with album art, a real progress bar, and a song link. Works directly when Nowheard runs next to Discord, or through a tiny helper script when it runs on a server or Raspberry Pi. |
 | **Spotify Free Playback** | Drives native Google Chrome (with Widevine DRM on both `amd64` and `arm64`) routed to a silent PulseAudio null-sink. No Spotify Premium subscription required. |
 | **Full-Song & Fast Modes** | Streams full tracks by default so **Discord ("Listening to Spotify")**, **Instagram**, **Tunesimo**, and **Spotify Blends** stay live; transitions cleanly when you switch songs after clearing the 30-second stream threshold. |
@@ -59,7 +60,7 @@ Nowheard solves this cleanly: it runs headless on any `amd64` or `arm64` Docker 
 | **Blends & Playlist Sync** | Mirror any Spotify playlist or Blend directly into your Apple Music library with batched ISRC matching, description sync, cached cover thumbnails (with 1-click download), and automatic 30-minute snapshot-based updates. |
 | **Universal Link Converter** | Paste any Spotify, Apple Music, YouTube Music, or SoundCloud track URL in the dashboard (or call `POST /api/convert` from an iOS Shortcut) for instant cross-platform links. |
 | **ListenBrainz, Koito & Maloja** | 100% free ListenBrainz-compatible inbound sync and outbound scrobbling with custom API URL support (`LISTENBRAINZ_URL`) for self-hosted servers like **Koito** and **Maloja**. |
-| **Private Insights & Export** | Built-in local analytics (7d / 30d / all-time top artists, top tracks, active streak, match accuracy) with 1-click CSV and JSON history export. |
+| **Private Insights** | Built-in local analytics (7d / 30d / all-time top artists, top tracks, active streak, match accuracy), kept on your own server. |
 | **Ignore Filters & Quiet Hours** | Exclude ambient/sleep artists or keywords (e.g. *White Noise, Rain Sounds*) and pause Spotify syncing during quiet hours so background audio never pollutes your Blends or Discord status. |
 | **Smart Spotify Matching** | Gathers candidates from exact ISRC lookups, cleaned-up Spotify searches, Deezer (to find a missing ISRC), and the Spotify web player itself, then ranks them by title, artists, song length, album, and version. Live, remix, sped-up, karaoke, and cover versions are only picked when that's what you played, non-Latin titles work, unplayable tracks are skipped, and misses are remembered. Map any song to a Spotify link by hand when needed. |
 | **Performance & Ops** | Runs on Gunicorn WSGI with real-time Server-Sent Events (`/api/stream`), automatic Idle Chrome Sleep mode (~45 MB idle RAM on Pi 5), live in-app Logs (`/logs`), global Pause/Skip controls, 1-click SQLite Backup & Restore, PWA installability, and an embeddable Live "Now Playing" SVG Badge (`/badge.svg`). |

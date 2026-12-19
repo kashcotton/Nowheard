@@ -11,6 +11,7 @@ Nowheard is built for people who prefer Apple Music, Plex, Jellyfin, Navidrome, 
 3. **[Pipeline, Discord RPC & Live Badge](Pipeline-and-Discord.md)** — Regex Metadata Transformers, Dead Letter Queue, native Discord Rich Presence, and the Apple-style `/badge.svg`.
 4. **[Unified Library & Playlist Sync](Library-and-Playlists.md)** — Cross-platform library management, automatic Spotify → Apple Music playlist mirroring, ISRC matching, and Universal Link Converter.
 5. **[Security & Troubleshooting](Security-and-Troubleshooting.md)** — AES-256-GCM encryption, `scrypt` multi-user administration, RAM tuning, and common fixes.
+6. **[Moving Your History](Moving-Your-History.md)** — Import from Last.fm, Spotify, ListenBrainz, or any CSV, and export every scrobble.
 
 ## Architecture Overview
 

@@ -37,6 +37,7 @@ from flask import (
     stream_with_context,
     url_for,
 )
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import discord_rpc
@@ -108,6 +109,7 @@ app.secret_key = FLASK_SECRET
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
+app.config["MAX_CONTENT_LENGTH"] = 1024**3
 
 _login_limiter = security.LoginRateLimiter(max_attempts=5, window_seconds=900)
 
@@ -1135,23 +1137,82 @@ def api_insights():
     return jsonify(data)
 
 
+_EXPORT_FIELDS = ("played_at", "date", "track", "artist", "album", "duration", "source", "artwork")
+
+
+def _export_play(p: dict) -> dict:
+    when = datetime.fromtimestamp(p["played_at"], tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"date": when, **{k: p[k] for k in _EXPORT_FIELDS if k != "date"}}
+
+
+def _export_csv():
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(_EXPORT_FIELDS)
+    for p in storage.iter_plays():
+        row = _export_play(p)
+        writer.writerow([row[k] for k in _EXPORT_FIELDS])
+        if buf.tell() > 65536:
+            yield buf.getvalue()
+            buf.seek(0)
+            buf.truncate()
+    yield buf.getvalue()
+
+
+def _export_lines(rows, separator: str):
+    chunk: list[str] = []
+    first = True
+    for row in rows:
+        chunk.append(("" if first else separator) + json.dumps(row, ensure_ascii=False))
+        first = False
+        if len(chunk) >= 500:
+            yield "".join(chunk)
+            chunk = []
+    yield "".join(chunk)
+
+
+def _export_json():
+    head = {"format": "nowheard", "version": 1, "exported_at": int(time.time())}
+    yield json.dumps(head)[:-1] + ', "plays": [\n'
+    yield from _export_lines((_export_play(p) for p in storage.iter_plays()), ",\n")
+    yield "\n]}\n"
+
+
+def _listenbrainz_listen(p: dict) -> dict:
+    info = {"submission_client": APP_NAME, "original_source": p["source"]}
+    if p["duration"]:
+        info["duration_ms"] = p["duration"] * 1000
+    meta = {"track_name": p["track"], "artist_name": p["artist"], "additional_info": info}
+    if p["album"]:
+        meta["release_name"] = p["album"]
+    return {"listened_at": p["played_at"], "track_metadata": meta}
+
+
+def _export_listenbrainz():
+    yield from _export_lines((_listenbrainz_listen(p) for p in storage.iter_plays()), "\n")
+    yield "\n"
+
+
+_EXPORTS = {
+    "csv": (_export_csv, "text/csv; charset=utf-8", "nowheard-scrobbles-{}.csv"),
+    "json": (_export_json, "application/json", "nowheard-scrobbles-{}.json"),
+    "listenbrainz": (_export_listenbrainz, "application/x-ndjson", "nowheard-listenbrainz-{}.jsonl"),
+}
+
+
 @app.route("/api/export")
 @login_required
 def api_export():
-    fmt = request.args.get("format", "json").lower()
-    rows = storage.export_history(limit=5000)
-    if fmt == "csv":
-        buf = io.StringIO()
-        fields = ["id", "source", "track", "artist", "album", "status", "spotify_uri", "created_at"]
-        writer = csv.DictWriter(buf, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
-        return Response(
-            buf.getvalue(),
-            mimetype="text/csv",
-            headers={"Content-Disposition": "attachment; filename=airscrobble-history.csv"},
-        )
-    return jsonify({"count": len(rows), "items": rows})
+    chosen = _EXPORTS.get(request.args.get("format", "json").lower())
+    if not chosen:
+        return jsonify({"ok": False, "error": "Choose csv, json, or listenbrainz."}), 400
+    build, mimetype, name = chosen
+    filename = name.format(datetime.now().strftime("%Y-%m-%d"))
+    return Response(
+        build(),
+        content_type=mimetype,
+        headers={"Content-Disposition": f"attachment; filename={filename}", "Cache-Control": "no-store"},
+    )
 
 
 @app.route("/api/convert", methods=["POST"])
@@ -2146,10 +2207,30 @@ def api_scrobble_resend(play_id: int):
     return jsonify({"ok": True, "clients": statuses})
 
 
+@app.route("/move")
+@login_required
+def move_page():
+    return render_template("move.html", active_nav="scrobbles")
+
+
+def _import_reply(work):
+    try:
+        out = work() or {}
+    except importer.Busy as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 409
+    except (importer.ImportProblem, importer.importfiles.ImportFileError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except requests.RequestException:
+        return jsonify({"ok": False, "error": "Couldn't reach that service. Check your connection and try again."}), 502
+    notify_state_change()
+    return jsonify({"ok": True, **out})
+
+
 @app.route("/api/import", methods=["GET"])
 @login_required
 def api_import_status():
-    return jsonify(importer.status())
+    jobs = [importer.public(j) for j in storage.list_imports()]
+    return jsonify({"items": jobs, "plays": storage.plays_count()})
 
 
 @app.route("/api/import", methods=["POST"])
@@ -2158,32 +2239,71 @@ def api_import_start():
     data = request.get_json(silent=True) or {}
     kind = str(data.get("source", "")).strip().lower()
     cfg = storage.get_all_config()
-    if kind == "lastfm":
-        user = str(data.get("username") or cfg.get("lastfm_username") or "").strip()
-        key = str(data.get("api_key") or cfg.get("lastfm_api_key") or "").strip()
-        if not user or not key:
-            return jsonify({"ok": False, "error": "A Last.fm username and API key are needed to import history."}), 400
-        started = importer.start("lastfm", lambda: importer.import_lastfm(key, user))
-    elif kind == "listenbrainz":
-        user = str(data.get("username") or cfg.get("listenbrainz_username") or "").strip()
-        if not user:
-            return jsonify({"ok": False, "error": "A ListenBrainz username is needed to import history."}), 400
-        started = importer.start(
-            "listenbrainz",
-            lambda: importer.import_listenbrainz(user, cfg.get("listenbrainz_token", ""), cfg.get("listenbrainz_url", "")),
-        )
-    else:
+    if kind not in importer.ONLINE:
         return jsonify({"ok": False, "error": "Choose Last.fm or ListenBrainz."}), 400
-    if not started:
-        return jsonify({"ok": False, "error": "An import is already running."}), 409
-    return jsonify({"ok": True, "status": importer.status()})
+    user = str(data.get("username") or cfg.get(f"{kind}_username") or "").strip()
+    if not user:
+        return jsonify({"ok": False, "error": "Enter your username first."}), 400
+    base_url = ""
+    if kind == "lastfm":
+        secret = str(data.get("api_key") or cfg.get("lastfm_api_key") or "").strip()
+        if not secret:
+            return jsonify({"ok": False, "error": "Enter a Last.fm API key, or choose a file instead."}), 400
+    else:
+        secret = cfg.get("listenbrainz_token", "")
+        base_url = cfg.get("listenbrainz_url", "")
+    if data.get("preview"):
+        return _import_reply(lambda: {"plays": importer.preview_online(kind, user, secret, base_url)})
+    return _import_reply(lambda: {"id": importer.start_online(kind, user, secret, base_url)})
 
 
-@app.route("/api/import/cancel", methods=["POST"])
+@app.route("/api/import/upload", methods=["POST"])
 @admin_required
-def api_import_cancel():
-    importer.cancel()
+def api_import_upload():
+    try:
+        files = request.files.getlist("files")
+    except RequestEntityTooLarge:
+        return jsonify({"ok": False, "error": "That file is over 1 GB, which is too large to import."}), 413
+    return _import_reply(lambda: {"id": importer.add_files(files)["id"]})
+
+
+@app.route("/api/import/stop", methods=["POST"])
+@admin_required
+def api_import_stop():
+    importer.stop()
     return jsonify({"ok": True})
+
+
+@app.route("/api/import/<int:import_id>/start", methods=["POST"])
+@admin_required
+def api_import_resume(import_id: int):
+    return _import_reply(lambda: importer.start(import_id))
+
+
+@app.route("/api/import/<int:import_id>/columns", methods=["POST"])
+@admin_required
+def api_import_columns(import_id: int):
+    data = request.get_json(silent=True) or {}
+    raw = data.get("columns")
+    columns = None
+    if isinstance(raw, dict):
+        columns = {k: v for k, v in raw.items() if k in importer.importfiles.COLUMN_NAMES and type(v) is int and 0 <= v < 200}
+        if not all(k in columns for k in ("track", "artist", "time")):
+            return jsonify({"ok": False, "error": "Choose the song, artist, and date columns."}), 400
+    zone = str(data.get("zone") or "")[:60]
+    return _import_reply(lambda: importer.rescan(import_id, columns, bool(data.get("header")), zone))
+
+
+@app.route("/api/import/<int:import_id>/undo", methods=["POST"])
+@admin_required
+def api_import_undo(import_id: int):
+    return _import_reply(lambda: {"removed": importer.undo(import_id)})
+
+
+@app.route("/api/import/<int:import_id>", methods=["DELETE"])
+@admin_required
+def api_import_discard(import_id: int):
+    return _import_reply(lambda: importer.discard(import_id))
 
 
 @app.route("/setup")
@@ -3116,6 +3236,7 @@ def start_background_workers() -> None:
         threading.Thread(target=source_poller_loop, daemon=True, name="poller").start()
         threading.Thread(target=playback_worker_loop, daemon=True, name="player").start()
         threading.Thread(target=playlist_sync_loop, daemon=True, name="playlists").start()
+        importer.continue_after_restart()
 
 
 if os.getenv("NOWHEARD_START_WORKERS") == "1" or os.getenv("AIRSCROBBLE_START_WORKERS") == "1":

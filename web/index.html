@@ -47,7 +47,7 @@
     "@type": "FAQPage",
     "mainEntity": [
       { "@type": "Question", "name": "Do I need Spotify Premium?", "acceptedAnswer": { "@type": "Answer", "text": "No. Nowheard plays your songs on a free Spotify account in a silent background browser so Spotify counts them toward Blends, Instagram, Tunesimo, and Friend Activity. Spotify is optional; you can use Nowheard just as a scrobbler." } },
-      { "@type": "Question", "name": "Do I need Last.fm Pro?", "acceptedAnswer": { "@type": "Answer", "text": "Only to read your plays from Last.fm, which Last.fm limits to API keys from Pro accounts. Sending scrobbles to Last.fm is free with any account, and ListenBrainz is free both ways." } },
+      { "@type": "Question", "name": "Do I need Last.fm Pro?", "acceptedAnswer": { "@type": "Answer", "text": "Only to read your plays from Last.fm, which Last.fm limits to API keys from Pro accounts. Sending scrobbles to Last.fm is free with any account, and you can still import a Last.fm export file without Pro. ListenBrainz is free both ways." } },
       { "@type": "Question", "name": "Does it run on a Raspberry Pi?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Nowheard runs in Docker on arm64 and amd64, including Raspberry Pi 4 and 5, a NAS, or a VPS. It uses about 60 MB of memory when Spotify mirroring is off." } },
       { "@type": "Question", "name": "When does a song get scrobbled?", "acceptedAnswer": { "@type": "Answer", "text": "Nowheard follows the Last.fm rules: a song is scrobbled once you have heard half of it or four minutes, whichever comes first. Songs shorter than 30 seconds are never scrobbled." } },
       { "@type": "Question", "name": "Will I get duplicate scrobbles?", "acceptedAnswer": { "@type": "Answer", "text": "No. Every play is checked against your history and each service before it is sent, and plays that Nowheard sent itself are never re-imported." } }
@@ -150,7 +150,7 @@
         <article class="card p-7 reveal">
           <span class="w-11 h-11 rounded-[12px] bg-orange text-white flex items-center justify-center mb-5"><svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></span>
           <h3 class="text-[21px] font-semibold tracking-tight">Fix and import history</h3>
-          <p class="mt-2 text-ink-2 leading-relaxed">Search every scrobble, fix a typo, delete a mistake, or resend it. Bring your whole Last.fm or ListenBrainz history over in one tap.</p>
+          <p class="mt-2 text-ink-2 leading-relaxed">Search every scrobble, fix a typo, delete a mistake, or resend it. Bring your history from Last.fm, Spotify, or ListenBrainz, and export all of it whenever you want.</p>
         </article>
         <article class="card p-7 reveal">
           <span class="w-11 h-11 rounded-[12px] bg-blue text-white flex items-center justify-center mb-5"><svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg></span>
@@ -287,7 +287,7 @@ docker compose up -d --build</pre>
           </details>
           <details class="group">
             <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">Do I need Last.fm Pro?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
-            <p class="px-4 pb-4 text-ink-2 leading-relaxed">Only if you want Nowheard to read your plays from Last.fm. Last.fm limits that to API keys from Pro accounts. Sending scrobbles to Last.fm is free with any account. If you don't have Pro, use ListenBrainz as the source instead. It's free both ways.</p>
+            <p class="px-4 pb-4 text-ink-2 leading-relaxed">Only if you want Nowheard to read your plays from Last.fm. Last.fm limits that to API keys from Pro accounts. Sending scrobbles to Last.fm is free with any account. If you don't have Pro, you can still <a href="/wiki#lastfm-export" class="text-accent hover:underline">bring your whole Last.fm history over with a file</a>, and use ListenBrainz as the source. It's free both ways.</p>
           </details>
           <details class="group">
             <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">Does it run on a Raspberry Pi?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>

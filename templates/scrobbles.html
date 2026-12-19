@@ -9,21 +9,8 @@
       <h1 class="large-title">Scrobbles</h1>
       <p id="subtitle" class="subhead mt-1 tabular">&nbsp;</p>
     </div>
-    {% if is_admin %}
-    <button type="button" id="import-open" class="btn-tinted">Import History</button>
-    {% endif %}
+    <a href="/move" class="btn-tinted">Import or Export</a>
   </header>
-
-  <div id="import-banner" class="card p-4 hidden" role="status">
-    <div class="flex items-center justify-between gap-3">
-      <div class="min-w-0">
-        <p id="import-title" class="font-semibold">Importing…</p>
-        <p id="import-detail" class="text-[13px] text-ink-2 tabular"></p>
-      </div>
-      <button type="button" id="import-cancel" class="btn-secondary shrink-0">Stop</button>
-    </div>
-    <div class="progress mt-3"><span id="import-bar" class="!bg-accent" style="width: 0%"></span></div>
-  </div>
 
   <label class="relative block">
     <span class="sr-only">Search scrobbles</span>
@@ -68,29 +55,6 @@
       <button type="button" id="edit-delete" class="btn-secondary !min-h-[44px] !text-red">Delete</button>
     </div>
     {% endif %}
-  </div>
-</div>
-
-<div id="import-sheet" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="import-heading">
-  <div class="absolute inset-0 bg-black/40" data-close></div>
-  <div class="absolute inset-x-0 bottom-0 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 w-full sm:w-[460px] sheet rounded-b-none sm:rounded-[16px] p-5 pb-8 sm:pb-5">
-    <div class="flex items-center justify-between mb-2">
-      <button type="button" class="btn-plain" data-close>Cancel</button>
-      <h2 id="import-heading" class="text-[17px] font-semibold">Import History</h2>
-      <span class="w-14"></span>
-    </div>
-    <p class="text-[14px] text-ink-2 mb-5">Bring in every scrobble you already have so Replay and Insights go back years. Nothing is sent anywhere, and duplicates are skipped.</p>
-    <div class="segmented w-full mb-4" role="group" aria-label="Import from">
-      <button type="button" class="flex-1" data-src="listenbrainz" aria-pressed="true">ListenBrainz</button>
-      <button type="button" class="flex-1" data-src="lastfm" aria-pressed="false">Last.fm</button>
-    </div>
-    <div class="list !shadow-none bg-fill">
-      <label class="row"><span class="w-24 shrink-0 text-ink-2">Username</span><input id="imp-user" required aria-required="true" aria-describedby="imp-error" class="flex-1 min-w-0 bg-transparent outline-none" autocapitalize="none" spellcheck="false"></label>
-      <label class="row" id="imp-key-row" hidden><span class="w-24 shrink-0 text-ink-2">API Key</span><input id="imp-key" class="flex-1 min-w-0 bg-transparent outline-none font-mono text-[13px]" autocapitalize="none" spellcheck="false" placeholder="From last.fm/api/account/create"></label>
-    </div>
-    <p id="imp-error" class="hidden mt-2 px-4 text-[13px] font-medium text-red" role="alert"></p>
-    <p id="imp-hint" class="group-footer">ListenBrainz history is public, so only your username is needed.</p>
-    <button type="button" id="imp-start" class="btn-accent w-full !min-h-[48px] mt-5">Start Import</button>
   </div>
 </div>
 
@@ -248,68 +212,8 @@ if (isAdmin) {
       closeSheets(); load();
     } else toast(d.error || 'Couldn’t resend.', false);
   });
-
-  let impSource = 'listenbrainz';
-  const prefill = {};
-  document.querySelectorAll('[data-src]').forEach((b) => b.addEventListener('click', () => {
-    impSource = b.dataset.src;
-    document.querySelectorAll('[data-src]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    $('imp-key-row').hidden = impSource !== 'lastfm';
-    $('imp-user').value = prefill[impSource] || '';
-    showError('imp-error', '', []);
-    $('imp-hint').textContent = impSource === 'lastfm'
-      ? 'Reading history from Last.fm needs an API key from an account with Last.fm Pro. No Pro? Import from ListenBrainz instead.'
-      : 'ListenBrainz history is public, so only your username is needed.';
-  }));
-  $('import-open').addEventListener('click', async () => {
-    const st = await json('/api/setup/state');
-    prefill.lastfm = (st.values || {}).lastfm_username || '';
-    prefill.listenbrainz = (st.values || {}).listenbrainz_username || '';
-    prefill.keySet = !!(st.values || {}).lastfm_api_key_set;
-    $('imp-key').placeholder = prefill.keySet ? 'Saved' : 'Last.fm Pro API key';
-    showError('imp-error', '', []);
-    $('imp-user').value = prefill[impSource] || '';
-    openSheet('import-sheet');
-  });
-  ['imp-user', 'imp-key'].forEach((id) => $(id).addEventListener('input', () => showError('imp-error', '', [])));
-  $('imp-start').addEventListener('click', async () => {
-    const user = $('imp-user').value.trim();
-    const key = $('imp-key').value.trim();
-    if (!user) { showError('imp-error', 'Enter your username first.', ['imp-user']); return; }
-    if (impSource === 'lastfm' && !key && !prefill.keySet) { showError('imp-error', 'Enter your Last.fm API key first.', ['imp-key']); return; }
-    const d = await json('/api/import', { method: 'POST', body: { source: impSource, username: user, api_key: key } });
-    if (!d.ok) { showError('imp-error', d.error || 'Couldn’t start the import.', []); return; }
-    closeSheets();
-    pollImport();
-  });
-  $('import-cancel').addEventListener('click', () => fetch('/api/import/cancel', { method: 'POST' }));
-}
-
-let importTimer = null;
-async function pollImport() {
-  clearTimeout(importTimer);
-  const s = await json('/api/import');
-  const banner = $('import-banner');
-  if (!s.kind) { banner.classList.add('hidden'); return; }
-  const name = s.kind === 'lastfm' ? 'Last.fm' : 'ListenBrainz';
-  banner.classList.remove('hidden');
-  const pct = s.pages ? Math.min(100, Math.round((s.page / s.pages) * 100)) : 0;
-  $('import-bar').style.width = (s.running ? pct : 100) + '%';
-  if (s.running) {
-    $('import-title').textContent = `Importing from ${name}…`;
-    $('import-detail').textContent = `${number(s.added)} new of ${number(s.scanned)} checked${s.pages ? ` · page ${s.page} of ${s.pages}` : ''}`;
-    $('import-cancel').classList.remove('hidden');
-    importTimer = setTimeout(pollImport, 1500);
-  } else {
-    $('import-title').textContent = s.error ? `Import from ${name} stopped` : s.cancelled ? 'Import stopped' : `Imported from ${name}`;
-    $('import-detail').textContent = s.error ? s.error : `${number(s.added)} new scrobbles added, ${number((s.scanned || 0) - (s.added || 0))} already here.`;
-    $('import-cancel').classList.add('hidden');
-    if (s.finished && Date.now() / 1000 - s.finished < 5) load();
-    if (s.finished && Date.now() / 1000 - s.finished > 600) banner.classList.add('hidden');
-  }
 }
 
 load();
-pollImport();
 </script>
 {% endblock %}

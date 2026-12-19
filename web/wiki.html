@@ -69,6 +69,7 @@
         <a href="#discord" class="toc-link">Discord Rich Presence</a>
         <a href="#badge-api" class="toc-link">Live Badge &amp; REST API</a>
         <a href="#library" class="toc-link">Unified Library &amp; Playlists</a>
+        <a href="#lastfm-export" class="toc-link">Export Last.fm</a>
         <a href="#env-ref" class="toc-link">Environment Variables</a>
         <a href="#security" class="toc-link">Security, RBAC &amp; RAM</a>
         <a href="#troubleshooting" class="toc-link">Troubleshooting</a>
@@ -388,8 +389,32 @@ environment:
           </div>
         </div>
         <p class="text-xs text-ink-2 leading-relaxed">
-          <strong class="text-ink">Local Insights (<code class="text-ink">/insights</code>):</strong> Track 7-day, 30-day, and all-time top artists, top tracks, active streak, and match accuracy with 1-click CSV/JSON export — stored 100% locally in SQLite.
+          <strong class="text-ink">Local Insights (<code class="text-ink">/insights</code>):</strong> Track 7-day, 30-day, and all-time top artists, top tracks, active streak, and match accuracy, stored on your own server.
         </p>
+        <p class="text-xs text-ink-2 leading-relaxed">
+          <strong class="text-ink">Moving your history (<code class="text-ink">/move</code>):</strong> Import from Last.fm, Spotify, ListenBrainz, another Nowheard server, or any CSV. You see a preview before anything is added, duplicates are skipped, and any import can be undone. Export every scrobble as CSV, JSON, or ListenBrainz format.
+        </p>
+      </section>
+
+      <section id="lastfm-export" class="wiki-section surface p-6 sm:p-8 space-y-5">
+        <h2 class="large-title">Export Last.fm Without an API Key</h2>
+        <p class="text-sm text-ink-2 leading-relaxed">Last.fm has no export button, but this gets you every scrobble for free.</p>
+        <ol class="list-decimal pl-5 space-y-1.5 text-sm text-ink-2 leading-relaxed">
+          <li>Open your <a href="https://www.last.fm/settings/privacy" target="_blank" rel="noopener" class="text-accent hover:underline">Last.fm privacy settings</a> and turn off <strong class="text-ink">Hide recent listening information</strong>. You can turn it back on afterwards.</li>
+          <li>Go to <a href="https://mainstream.ghan.nl/export.html" target="_blank" rel="noopener" class="text-accent hover:underline">mainstream.ghan.nl/export.html</a> and enter your Last.fm username. It never needs your password.</li>
+          <li>Choose <strong class="text-ink">Scrobbles</strong>, then <strong class="text-ink">CSV</strong>, leave the timestamp empty, and press <strong class="text-ink">Go</strong>.</li>
+          <li>Keep the page open until the file downloads. In our test, 83,172 scrobbles took about 15 seconds.</li>
+          <li>In Nowheard, open <strong class="text-ink">Scrobbles → Import or Export</strong> and drop the file in.</li>
+          <li>Check that the number of plays is close to the count on your Last.fm profile, then press <strong class="text-ink">Import</strong>.</li>
+        </ol>
+        <div class="space-y-2">
+          <h3 class="text-base font-semibold text-ink">If that page is down</h3>
+          <ul class="list-disc pl-5 space-y-1.5 text-sm text-ink-2 leading-relaxed">
+            <li><a href="https://lastfmstats.com/" target="_blank" rel="noopener" class="text-accent hover:underline">lastfmstats.com</a> can save CSV or JSON. Wait until it says <strong class="text-ink">Loading finished</strong>, because saving early gives you only part of your history.</li>
+            <li>Or ask Last.fm: email <a href="mailto:dp3@last.fm" class="text-accent hover:underline">dp3@last.fm</a> with "Data Request" in the subject and ask for a copy of your personal data, including all your scrobbles. Their privacy policy says they reply within a month, or up to three for complex requests.</li>
+          </ul>
+        </div>
+        <p class="text-xs text-ink-2 leading-relaxed">These pages are run by other people, not by Nowheard or Last.fm, and could stop working. Older tools such as lastfm-to-csv now fail with "Pro Required" or "Couldn't find user". Last checked in December 2026.</p>
       </section>
 
       <section id="env-ref" class="wiki-section surface p-6 sm:p-8 space-y-4">
@@ -467,7 +492,7 @@ environment:
         <img src="/logo.svg" alt="" aria-hidden="true" class="w-4 h-4 object-contain">
         <span>Built by <a href="https://kashcotton.com" target="_blank" rel="noopener" class="text-ink-2 hover:text-ink transition-colors">kashcotton.com</a></span>
       </div>
-      <div class="flex items-center gap-5">
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
         <a href="/demo" class="hover:text-ink transition-colors">Live Demo</a>
         <a href="/wiki" class="hover:text-ink transition-colors">Wiki</a>
         <a href="/connect" class="hover:text-ink transition-colors">Connect Apple Music</a>

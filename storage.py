@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import sqlite3
@@ -10,9 +11,12 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 import security
+import songkeys
+
+log = logging.getLogger("nowheard.storage")
 
 DB_PATH = Path("data/airscrobble.db")
 
@@ -374,6 +378,30 @@ def db_init() -> None:
             )
             """
         )
+        play_cols = {row["name"] for row in conn.execute("PRAGMA table_info(plays)")}
+        if "import_id" not in play_cols:
+            conn.execute("ALTER TABLE plays ADD COLUMN import_id INTEGER NOT NULL DEFAULT 0")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_import ON plays(import_id) WHERE import_id > 0")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_artist ON plays(LOWER(artist), played_at)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS imports (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind       TEXT NOT NULL,
+                label      TEXT NOT NULL DEFAULT '',
+                status     TEXT NOT NULL,
+                params     TEXT NOT NULL DEFAULT '{}',
+                position   TEXT NOT NULL DEFAULT '{}',
+                summary    TEXT NOT NULL DEFAULT '{}',
+                scanned    INTEGER NOT NULL DEFAULT 0,
+                added      INTEGER NOT NULL DEFAULT 0,
+                total      INTEGER NOT NULL DEFAULT 0,
+                error      TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """
+        )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_time ON plays(played_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_norm ON plays(norm_key, played_at)")
         conn.execute(
@@ -526,6 +554,69 @@ def db_init() -> None:
         for key, old, new in RENAMED_DEFAULTS:
             conn.execute("UPDATE config SET value = ? WHERE key = ? AND value IN (?, ?)", (new, key, old, old + "/"))
     _invalidate_config()
+    _upgrade_song_keys()
+
+
+def _upgrade_song_keys() -> None:
+    with connect_db() as conn:
+        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if version >= songkeys.KEY_VERSION:
+            return
+        stored = any(
+            conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+            for table in ("plays", "scrobble_log", "library_tracks")
+        )
+    if stored:
+        try:
+            saved = _backup_before_upgrade()
+        except Exception as exc:
+            log.error("Song ID update postponed because the safety backup failed: %s", exc)
+            return
+        log.info("Updating song IDs. Safety backup saved to %s", saved)
+    with connect_db() as conn:
+        conn.create_function("song_key", 2, songkeys.song_key, deterministic=True)
+        for table in ("plays", "scrobble_log"):
+            conn.execute(f"UPDATE {table} SET norm_key = song_key(artist, track) WHERE norm_key != song_key(artist, track)")
+        _rekey_library(conn)
+        conn.execute(f"PRAGMA user_version = {songkeys.KEY_VERSION}")
+
+
+def _rekey_library(conn: sqlite3.Connection) -> None:
+    rows = conn.execute(
+        "SELECT *, song_key(artist, track) AS new_key FROM library_tracks WHERE norm_key != song_key(artist, track)"
+    ).fetchall()
+    for row in rows:
+        cur = conn.execute("UPDATE OR IGNORE library_tracks SET norm_key = ? WHERE norm_key = ?", (row["new_key"], row["norm_key"]))
+        if cur.rowcount:
+            continue
+        flags = ("in_spotify", "in_apple", "in_ytmusic", "in_soundcloud")
+        texts = ("album", "artwork", "isrc", "spotify_id", "apple_id", "ytmusic_id", "soundcloud_url")
+        sets = [f"{c} = MAX({c}, ?)" for c in flags] + [f"{c} = CASE WHEN {c} = '' THEN ? ELSE {c} END" for c in texts]
+        conn.execute(
+            f"UPDATE library_tracks SET {', '.join(sets)} WHERE norm_key = ?",
+            [row[c] for c in flags + texts] + [row["new_key"]],
+        )
+        conn.execute("DELETE FROM library_tracks WHERE norm_key = ?", (row["norm_key"],))
+
+
+def _backup_before_upgrade() -> Path:
+    folder = DB_PATH.parent / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"before-song-id-update-{datetime.now():%Y%m%d-%H%M%S}.db"
+    partial = target.with_suffix(".partial")
+    src = sqlite3.connect(str(DB_PATH), timeout=15)
+    try:
+        dst = sqlite3.connect(str(partial))
+        try:
+            os.chmod(partial, 0o600)
+            src.backup(dst)
+        finally:
+            dst.close()
+        partial.replace(target)
+    finally:
+        src.close()
+        partial.unlink(missing_ok=True)
+    return target
 
 
 def _invalidate_config() -> None:
@@ -1291,15 +1382,6 @@ def get_insights(days: int = 30) -> dict[str, Any]:
     }
 
 
-def export_history(limit: int = 5000) -> list[dict[str, Any]]:
-    with connect_db() as conn:
-        rows = conn.execute(
-            "SELECT id, source, track, artist, album, status, spotify_uri, created_at FROM queue ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-    return [dict(r) for r in rows]
-
-
 def upsert_library_tracks(tracks: list[dict[str, Any]], platform: str) -> int:
     if not tracks:
         return 0
@@ -1914,21 +1996,26 @@ def delete_play(play_id: int) -> bool:
         return cur.rowcount > 0
 
 
-def import_plays(rows: list[dict[str, Any]], window_seconds: int = 60) -> int:
+def _is_imported(conn: sqlite3.Connection, row: dict[str, Any], import_id: int, window_seconds: int) -> bool:
+    ts = int(row["played_at"])
+    near = conn.execute(
+        "SELECT import_id, played_at FROM plays WHERE norm_key = ? AND played_at BETWEEN ? AND ?",
+        (row["norm_key"], ts - window_seconds, ts + window_seconds),
+    ).fetchall()
+    return any(not import_id or r["import_id"] != import_id or r["played_at"] == ts for r in near)
+
+
+def import_plays(rows: list[dict[str, Any]], window_seconds: int = 60, import_id: int = 0) -> int:
     added = 0
     now = utc_now()
     with connect_db() as conn:
         for r in rows:
-            exists = conn.execute(
-                "SELECT 1 FROM plays WHERE norm_key = ? AND played_at BETWEEN ? AND ? LIMIT 1",
-                (r["norm_key"], int(r["played_at"]) - window_seconds, int(r["played_at"]) + window_seconds),
-            ).fetchone()
-            if exists:
+            if _is_imported(conn, r, import_id, window_seconds):
                 continue
             conn.execute(
                 """
-                INSERT INTO plays (source, track, artist, album, artwork, norm_key, played_at, duration, clients, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?)
+                INSERT INTO plays (source, track, artist, album, artwork, norm_key, played_at, duration, clients, created_at, import_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)
                 """,
                 (
                     r.get("source", "import"),
@@ -1940,10 +2027,90 @@ def import_plays(rows: list[dict[str, Any]], window_seconds: int = 60) -> int:
                     int(r["played_at"]),
                     int(r.get("duration") or 0),
                     now,
+                    int(import_id),
                 ),
             )
             added += 1
     return added
+
+
+def count_already_here(rows: list[dict[str, Any]], window_seconds: int = 60) -> int:
+    with connect_db() as conn:
+        return sum(_is_imported(conn, r, 0, window_seconds) for r in rows)
+
+
+_IMPORT_JSON = ("params", "position", "summary")
+
+
+def _import_row(row: sqlite3.Row) -> dict[str, Any]:
+    item = dict(row)
+    for name in _IMPORT_JSON:
+        item[name] = json.loads(item[name] or "{}")
+    return item
+
+
+def create_import(kind: str, label: str, status: str, params: Optional[dict[str, Any]] = None) -> int:
+    now = int(time.time())
+    with connect_db() as conn:
+        cur = conn.execute(
+            "INSERT INTO imports (kind, label, status, params, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (kind, label[:200], status, json.dumps(params or {}), now, now),
+        )
+        return int(cur.lastrowid)
+
+
+def update_import(import_id: int, **fields: Any) -> None:
+    fields["updated_at"] = int(time.time())
+    values = [json.dumps(v) if k in _IMPORT_JSON else v for k, v in fields.items()]
+    with connect_db() as conn:
+        conn.execute(f"UPDATE imports SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", values + [int(import_id)])
+
+
+def get_import(import_id: int) -> Optional[dict[str, Any]]:
+    with connect_db() as conn:
+        row = conn.execute("SELECT * FROM imports WHERE id = ?", (int(import_id),)).fetchone()
+    return _import_row(row) if row else None
+
+
+def list_imports(limit: int = 20) -> list[dict[str, Any]]:
+    with connect_db() as conn:
+        rows = conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+    return [_import_row(r) for r in rows]
+
+
+def delete_import(import_id: int) -> None:
+    with connect_db() as conn:
+        conn.execute("DELETE FROM imports WHERE id = ?", (int(import_id),))
+
+
+def remove_imported_plays(import_id: int) -> int:
+    if int(import_id) <= 0:
+        return 0
+    removed = 0
+    while True:
+        with connect_db() as conn:
+            cur = conn.execute(
+                "DELETE FROM plays WHERE id IN (SELECT id FROM plays WHERE import_id = ? AND import_id > 0 LIMIT 5000)", (int(import_id),)
+            )
+        removed += cur.rowcount
+        if cur.rowcount < 5000:
+            return removed
+
+
+def iter_plays(batch: int = 1000) -> Iterator[dict[str, Any]]:
+    last = (-1, -1)
+    while True:
+        with connect_db() as conn:
+            rows = conn.execute(
+                "SELECT id, played_at, track, artist, album, duration, source, artwork FROM plays "
+                "WHERE (played_at, id) > (?, ?) ORDER BY played_at, id LIMIT ?",
+                (*last, batch),
+            ).fetchall()
+        for row in rows:
+            yield dict(row)
+        if len(rows) < batch:
+            return
+        last = (rows[-1]["played_at"], rows[-1]["id"])
 
 
 def search_plays(query: str = "", limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], int]:

@@ -19,6 +19,7 @@ CSRF = "demo-csrf-token"
 PAGES = {
     "index": "/",
     "scrobbles": "/scrobbles",
+    "move": "/move",
     "replay": "/replay",
     "insights": "/insights",
     "library": "/library",
@@ -30,7 +31,7 @@ PAGES = {
     "account": "/account",
 }
 
-ROUTES = ["/scrobbles", "/replay", "/insights", "/library", "/blends", "/pipeline", "/setup", "/settings", "/logs", "/account", "/logout"]
+ROUTES = ["/scrobbles", "/move", "/replay", "/insights", "/library", "/blends", "/pipeline", "/setup", "/settings", "/logs", "/account", "/logout"]
 
 SONGS = [
     ("Nights", "Frank Ocean", "Blonde", 307, 9),

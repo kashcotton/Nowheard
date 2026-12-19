@@ -256,7 +256,102 @@
     window.NH.artistArt = (item) => (item && (item.image || IMG[String(item.artist || '').toLowerCase()])) || window.NH.art(item);
     window.NH.art = (item, size) => (item && item.artwork) || ART[((item && item.artist) + '::' + (item && item.track)).toLowerCase()] || (item ? FALLBACK_ART : baseArt(item, size));
   }
-  let importState = { running: false };
+  const IMPORTS_KEY = 'nowheard_demo_imports_v1';
+  let imports = (() => { try { return JSON.parse(sessionStorage.getItem(IMPORTS_KEY)) || []; } catch (_) { return []; } })();
+  const saveImports = () => { try { sessionStorage.setItem(IMPORTS_KEY, JSON.stringify(imports)); } catch (_) {} };
+
+  function importApi(p, method, body, init) {
+    const now = () => Math.floor(Date.now() / 1000);
+    const fail = (error, status = 400) => jsonResp({ ok: false, error }, status);
+    const [, , , ref, what] = p.split('/');
+    const busy = imports.find(j => j.status === 'running');
+    if (p === '/api/import' && method === 'GET') {
+      if (busy) runImport(busy);
+      return jsonResp({ plays: plays.length, items: imports });
+    }
+    if (ref === 'stop') {
+      if (busy) Object.assign(busy, { status: 'paused', can_resume: true, can_undo: busy.added > 0 });
+      saveImports();
+      return jsonResp({ ok: true });
+    }
+    const create = (fields) => {
+      const job = { id: (imports[0] ? imports[0].id : 0) + 1, scanned: 0, added: 0, total: 240, error: '', summary: {}, can_resume: false, can_undo: false, created_at: now(), updated_at: now(), ...fields };
+      imports.unshift(job);
+      saveImports();
+      return job;
+    };
+    if (ref === 'upload') {
+      const files = init.body instanceof FormData ? init.body.getAll('files') : [];
+      if (!files.length) return fail('Choose a file to import.');
+      const sample = oldPlays(4, 0);
+      const job = create({ kind: 'file', label: files[0].name, status: 'ready' });
+      const last = oldPlays(1, 239)[0].played_at;
+      job.summary = { format: 'Demo data (your file is not read here)', plays: 240, duplicates: 0, first: last, last: sample[0].played_at, sample, short: 0, other: 0, bad: 0, local_time: false, zone: 'UTC' };
+      saveImports();
+      return jsonResp({ ok: true, id: job.id });
+    }
+    if (p === '/api/import') {
+      const kind = body.source;
+      if (!['lastfm', 'listenbrainz'].includes(kind)) return fail('Choose Last.fm or ListenBrainz.');
+      if (!String(body.username || '').trim()) return fail('Enter your username first.');
+      if (body.preview) return jsonResp({ ok: true, plays: 240 });
+      if (busy) return fail('Another import is still working. Wait for it to finish, or stop it first.', 409);
+      return jsonResp({ ok: true, id: create({ kind, label: String(body.username).trim(), status: 'running' }).id });
+    }
+    const job = imports.find(j => j.id === Number(ref));
+    if (!job) return fail('That import no longer exists.');
+    if (method === 'DELETE') imports = imports.filter(j => j !== job);
+    if (what === 'start') Object.assign(job, { status: 'running', can_resume: false, can_undo: false });
+    let removed = 0;
+    if (what === 'undo') {
+      const before = plays.length;
+      plays = plays.filter(x => x.import_id !== job.id);
+      removed = before - plays.length;
+      savePlays();
+      Object.assign(job, { status: 'undone', can_undo: false, can_resume: false });
+    }
+    job.updated_at = now();
+    saveImports();
+    return jsonResp({ ok: true, removed });
+  }
+
+  function oldPlays(count, from) {
+    const pool = plays.slice(0, 40);
+    const base = Date.UTC(2021, 5, 1) / 1000;
+    return Array.from({ length: count }, (_, i) => ({ ...pool[(from + i) % pool.length], played_at: base - (from + i) * 4321 }));
+  }
+
+  function runImport(job) {
+    const size = Math.min(60, job.total - job.scanned);
+    let nextId = plays.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+    const source = 'import:' + (job.kind === 'file' ? 'nowheard' : job.kind);
+    plays = plays.concat(oldPlays(size, job.scanned).map(x => ({ ...x, id: nextId++, source, clients: {}, import_id: job.id }))).sort((a, b) => b.played_at - a.played_at);
+    savePlays();
+    job.scanned += size;
+    job.added += size;
+    job.updated_at = Math.floor(Date.now() / 1000);
+    if (job.scanned >= job.total) Object.assign(job, { status: 'done', can_undo: true });
+    saveImports();
+  }
+
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest && e.target.closest('a[href^="/api/export"]');
+    if (!link) return;
+    e.preventDefault();
+    const format = new URL(link.href).searchParams.get('format');
+    const fields = ['played_at', 'track', 'artist', 'album', 'duration', 'source'];
+    const quote = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const text = format === 'csv'
+      ? [fields.join(','), ...plays.map(x => fields.map(f => quote(x[f])).join(','))].join('\n')
+      : format === 'json'
+        ? JSON.stringify({ format: 'nowheard', version: 1, plays: plays.map(x => Object.fromEntries(fields.map(f => [f, x[f]]))) })
+        : plays.map(x => JSON.stringify({ listened_at: x.played_at, track_metadata: { track_name: x.track, artist_name: x.artist, release_name: x.album } })).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text]));
+    a.download = 'nowheard-demo.' + (format === 'listenbrainz' ? 'jsonl' : format);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
   const setupSaved = {};
 
   function demoNow() {
@@ -352,44 +447,7 @@
       savePlays();
       return jsonResp({ ok: true });
     }
-    if (p === '/api/import/cancel') { importState = { ...importState, running: false, cancelled: true, finished: Date.now() / 1000 }; return jsonResp({ ok: true }); }
-    if (p === '/api/import') {
-      if (method === 'POST') {
-        const kind = body.source === 'lastfm' ? 'lastfm' : body.source === 'listenbrainz' ? 'listenbrainz' : '';
-        if (!kind) return jsonResp({ ok: false, error: 'Choose Last.fm or ListenBrainz.' }, 400);
-        const user = String(body.username || '').trim();
-        if (kind === 'lastfm' && (!user || !String(body.api_key || '').trim())) return jsonResp({ ok: false, error: 'A Last.fm username and API key are needed to import history.' }, 400);
-        if (kind === 'listenbrainz' && !user) return jsonResp({ ok: false, error: 'A ListenBrainz username is needed to import history.' }, 400);
-        if (importState.running) return jsonResp({ ok: false, error: 'An import is already running.' }, 409);
-        const started = Date.now();
-        const seen = new Set();
-        const pool = plays.filter(x => { const k = x.artist + '::' + x.track; if (seen.has(k)) return false; seen.add(k); return true; });
-        let nextId = plays.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
-        let cursor = plays.reduce((m, x) => Math.min(m, Number(x.played_at)), Date.now() / 1000);
-        importState = { running: true, kind, page: 0, pages: 6, added: 0, scanned: 0, started: started / 1000 };
-        const tick = setInterval(() => {
-          if (!importState.running) return clearInterval(tick);
-          importState.page += 1;
-          const batch = [];
-          for (let i = 0; i < 40 && pool.length; i++) {
-            const src = pool[(importState.added + i) % pool.length];
-            cursor -= 600 + Math.floor(Math.random() * 7200);
-            batch.push({ ...src, id: nextId++, played_at: Math.floor(cursor), source: kind, clients: {}, created_at: new Date().toISOString() });
-          }
-          plays.push(...batch);
-          savePlays();
-          importState.scanned += 50;
-          importState.added += batch.length;
-          if (importState.page >= importState.pages) {
-            importState.running = false;
-            importState.finished = Date.now() / 1000;
-            clearInterval(tick);
-          }
-        }, 700);
-        return jsonResp({ ok: true, status: importState });
-      }
-      return jsonResp(importState);
-    }
+    if (p.startsWith('/api/import')) return importApi(p, method, body, init);
     if (p === '/api/preview') return jsonResp({ ok: false, url: '' });
     if (p === '/api/replay') {
       const per = u.searchParams.get('period') || '30d';

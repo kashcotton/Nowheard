@@ -44,7 +44,7 @@
 
   const json = async (url, opts = {}) => {
     const init = { ...opts };
-    if (init.body && typeof init.body !== 'string') {
+    if (init.body && typeof init.body !== 'string' && !(init.body instanceof FormData)) {
       init.body = JSON.stringify(init.body);
       init.headers = { 'Content-Type': 'application/json', ...(init.headers || {}) };
     }
