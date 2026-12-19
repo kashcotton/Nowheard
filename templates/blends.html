@@ -5,35 +5,35 @@
 <div class="space-y-8">
   <section class="space-y-4">
     <div>
-      <h1 class="large-title">Spotify → Apple Music Universal Sync</h1>
-      <p class="subhead mt-1">Mirror any Spotify playlist, Blend, album, artist top tracks, or your Liked Songs (type <code class="text-ink">liked</code>) directly into Apple Music. Name, description, and new tracks sync automatically every 30 minutes.</p>
+      <h1 class="large-title">Playlists &amp; Blends</h1>
+      <p class="subhead mt-1">Copy Spotify playlists, Blends, albums, or your Liked Songs to Apple Music. They stay up to date on their own.</p>
     </div>
 
     <form id="add-sync-form" class="panel p-4 flex flex-col sm:flex-row gap-3">
-      <input id="sync-url" type="text" placeholder="Paste any Spotify playlist, Blend, album, artist URL, or type 'liked'" class="field flex-1" required>
-      <button type="submit" id="add-sync-btn" class="btn-accent shrink-0">Sync to Apple Music</button>
+      <input id="sync-url" type="text" placeholder="Paste a Spotify link, or type “liked” for your Liked Songs" aria-label="Spotify link" class="field flex-1" required>
+      <button type="submit" id="add-sync-btn" class="btn-accent shrink-0">Add to Apple Music</button>
     </form>
     <p id="sync-msg" class="text-[13px] font-medium hidden"></p>
 
     <div id="sync-container" class="space-y-3">
-      <div class="panel p-8 text-center text-[13px] text-ink-2">Loading synced playlists...</div>
+      <div class="panel p-8 text-center text-[13px] text-ink-2">Loading…</div>
     </div>
   </section>
 
   <section class="space-y-4 pt-4 border-t border-sep/[0.08]">
     <div>
-      <h2 class="text-lg font-semibold tracking-[-0.02em]">Saved Blends Viewer</h2>
-      <p class="subhead mt-1">Inspect Spotify Blend tracklists and open individual songs in Apple Music.</p>
+      <h2 class="text-lg font-semibold tracking-[-0.02em]">See What's in a Blend</h2>
+      <p class="subhead mt-1">View the songs in a Spotify Blend and open them in Apple Music.</p>
     </div>
 
     <form id="add-blend-form" class="panel p-4 flex flex-col sm:flex-row gap-3">
-      <input id="blend-url" type="text" placeholder="Paste a Spotify Blend playlist URL, URI, or ID" class="field flex-1" required>
+      <input id="blend-url" type="text" placeholder="Paste a Blend link" aria-label="Blend link" class="field flex-1" required>
       <button type="submit" id="add-blend-btn" class="btn-secondary shrink-0">Add Blend</button>
     </form>
     <p id="blend-msg" class="text-[13px] font-medium hidden"></p>
 
     <div id="blends-container" class="space-y-4">
-      <div class="panel p-8 text-center text-[13px] text-ink-2">Loading Blends...</div>
+      <div class="panel p-8 text-center text-[13px] text-ink-2">Loading…</div>
     </div>
   </section>
 </div>
@@ -53,7 +53,7 @@ async function loadSyncedPlaylists() {
   const container = $('sync-container');
 
   if (!items.length) {
-    container.innerHTML = '<div class="panel p-8 text-center text-[13px] text-ink-2">No playlists linked yet. Paste a Spotify playlist URL above to create and auto-sync it in Apple Music.</div>';
+    container.innerHTML = '<div class="panel p-8 text-center text-[13px] text-ink-2">No playlists yet. Paste a Spotify link above to add one.</div>';
     return;
   }
 
@@ -64,15 +64,15 @@ async function loadSyncedPlaylists() {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h3 class="text-[15px] font-semibold truncate">${escapeHtml(p.name)}</h3>
-            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium ${p.auto_sync ? 'bg-green/15 text-green' : 'bg-fill-2 text-ink-2'}">${p.auto_sync ? 'Auto-sync on' : 'Manual'}</span>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium ${p.auto_sync ? 'bg-green/15 text-green' : 'bg-fill-2 text-ink-2'}">${p.auto_sync ? 'Stays up to date' : 'Paused'}</span>
           </div>
           ${p.description ? `<p class="text-xs text-ink-2 mt-0.5 line-clamp-2">${escapeHtml(p.description)}</p>` : ''}
-          <p class="text-xs text-ink-3 mt-1 tabular">${p.matched_count || 0} / ${p.total_count || 0} tracks matched${p.error ? ' · <span class="text-red">' + escapeHtml(p.error) + '</span>' : ''}</p>
+          <p class="text-xs text-ink-3 mt-1 tabular">${p.matched_count || 0} / ${p.total_count || 0} songs found${p.error ? ' · <span class="text-red">' + escapeHtml(p.error) + '</span>' : ''}</p>
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2 shrink-0">
-        <button type="button" onclick="syncPlaylistNow('${escapeHtml(p.id)}')" class="btn-secondary">Sync Now</button>
-        <button type="button" onclick="toggleAutoSync('${escapeHtml(p.id)}', ${p.auto_sync ? 'false' : 'true'})" class="btn-secondary">${p.auto_sync ? 'Pause Auto' : 'Enable Auto'}</button>
+        <button type="button" onclick="syncPlaylistNow('${escapeHtml(p.id)}')" class="btn-secondary">Update Now</button>
+        <button type="button" onclick="toggleAutoSync('${escapeHtml(p.id)}', ${p.auto_sync ? 'false' : 'true'})" class="btn-secondary">${p.auto_sync ? 'Pause' : 'Resume'}</button>
         ${p.cover_url ? `<a href="${escapeHtml(p.cover_url)}" target="_blank" rel="noopener" download class="btn-secondary">Cover Art</a>` : ''}
         <button type="button" onclick="rebuildPlaylist('${escapeHtml(p.id)}')" class="btn-secondary">Rebuild</button>
         <button type="button" onclick="deleteSyncedPlaylist('${escapeHtml(p.id)}')" class="btn-secondary text-red">Remove</button>
@@ -86,7 +86,7 @@ $('add-sync-form').addEventListener('submit', async e => {
   const btn = $('add-sync-btn');
   const msg = $('sync-msg');
   btn.disabled = true;
-  btn.textContent = 'Syncing...';
+  btn.textContent = 'Adding…';
   msg.classList.add('hidden');
   try {
     const res = await fetch('/api/playlists', {
@@ -106,13 +106,13 @@ $('add-sync-form').addEventListener('submit', async e => {
     loadSyncedPlaylists();
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Sync to Apple Music';
+    btn.textContent = 'Add to Apple Music';
   }
 });
 
 async function syncPlaylistNow(id) {
   const msg = $('sync-msg');
-  msg.textContent = 'Syncing playlist to Apple Music...';
+  msg.textContent = 'Updating…';
   msg.className = 'text-[13px] font-medium text-ink-2';
   const res = await fetch('/api/playlists/' + id + '/sync', { method: 'POST' });
   const j = await res.json();
@@ -123,7 +123,7 @@ async function syncPlaylistNow(id) {
 
 async function rebuildPlaylist(id) {
   const msg = $('sync-msg');
-  msg.textContent = 'Rebuilding fresh Apple Music playlist...';
+  msg.textContent = 'Rebuilding…';
   msg.className = 'text-[13px] font-medium text-ink-2';
   const res = await fetch('/api/playlists/' + id + '/rebuild', { method: 'POST' });
   const j = await res.json();
@@ -142,6 +142,7 @@ async function toggleAutoSync(id, enabled) {
 }
 
 async function deleteSyncedPlaylist(id) {
+  if (!await NH.ask({ title: 'Stop copying this playlist?', text: 'The playlist already in Apple Music stays there.', action: 'Remove', danger: true })) return;
   await fetch('/api/playlists/' + id, { method: 'DELETE' });
   loadSyncedPlaylists();
 }
@@ -163,10 +164,10 @@ async function loadBlends() {
       <div class="px-5 py-4 border-b border-sep/[0.08] flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 class="text-[15px] font-semibold">${escapeHtml(b.name)}</h3>
-          <p class="text-xs text-ink-2 mt-0.5 tabular">${b.track_count || 0} tracks${b.error ? ' · ' + escapeHtml(b.error) : ''}</p>
+          <p class="text-xs text-ink-2 mt-0.5 tabular">${b.track_count || 0} songs${b.error ? ' · ' + escapeHtml(b.error) : ''}</p>
         </div>
         <div class="flex items-center gap-2">
-          <a href="${escapeHtml(b.url)}" target="_blank" rel="noopener" class="btn-secondary">Open Spotify</a>
+          <a href="${escapeHtml(b.url)}" target="_blank" rel="noopener" class="btn-secondary">Open in Spotify</a>
           <button type="button" onclick="refreshBlend('${escapeHtml(b.id)}')" class="btn-secondary">Refresh</button>
           <button type="button" onclick="deleteBlend('${escapeHtml(b.id)}')" class="btn-secondary text-red">Remove</button>
         </div>
@@ -224,6 +225,7 @@ async function refreshBlend(id) {
 }
 
 async function deleteBlend(id) {
+  if (!await NH.ask({ title: 'Remove this Blend?', text: 'It only disappears from here. Nothing changes in Spotify.', action: 'Remove', danger: true })) return;
   await fetch('/api/blends/' + id, { method: 'DELETE' });
   loadBlends();
 }

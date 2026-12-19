@@ -22,6 +22,7 @@ SENSITIVE_KEYS = frozenset(
         "apple_dev_token",
         "spotify_sp_dc",
         "spotify_client_secret",
+        "lastfm_api_key",
         "lastfm_api_secret",
         "lastfm_session_key",
         "listenbrainz_token",

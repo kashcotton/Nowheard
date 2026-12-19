@@ -125,13 +125,25 @@
         <h2 class="large-title">Deployment &amp; Proxies</h2>
 
         <div class="space-y-2.5">
+          <h3 class="text-base font-semibold text-ink">Quick Install</h3>
+          <pre class="code-block p-4 leading-relaxed">curl -fsSL https://nowheard.pages.dev/install.sh | sh</pre>
+          <p class="text-sm text-ink-2 leading-relaxed">Works on Linux, Raspberry Pi (64-bit), and Mac. You need Docker and about 5 GB of free space. When it finishes, open the link it shows and create your account. The link includes a one-time setup code, so nobody else can claim your server first.</p>
+          <ul class="list-disc pl-5 space-y-1.5 text-sm text-ink-2 leading-relaxed">
+            <li><strong class="text-ink">Update:</strong> run the same command again. Your data is copied first, and if the new version doesn't start, the old one comes back.</li>
+            <li><strong class="text-ink">Choose a port:</strong> add <code class="text-ink">-s -- --port 8080</code> to the end.</li>
+            <li><strong class="text-ink">Uninstall:</strong> add <code class="text-ink">-s -- --uninstall</code>. Your history stays unless you also add <code class="text-ink">--delete-data</code>.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2.5">
           <h3 class="text-base font-semibold text-ink">1. Docker Compose (VPS, Raspberry Pi 5, NAS)</h3>
           <pre class="code-block p-4 leading-relaxed">git clone https://github.com/kashcotton/Nowheard.git
 cd Nowheard
 cp .env.example .env
 docker compose up -d --build</pre>
+          <p class="text-sm text-ink-2 leading-relaxed">Then open <code class="text-ink">http://your-server-ip:5000</code>. It asks for a setup code the first time: run <code class="text-ink">docker logs nowheard</code> to see it. If you set <code class="text-ink">DASHBOARD_PASSWORD</code>, you sign in with that instead.</p>
           <p class="text-xs text-ink-2 leading-relaxed">
-            Set <code class="text-ink">DASHBOARD_USERNAME</code>, <code class="text-ink">DASHBOARD_PASSWORD</code>, <code class="text-ink">FLASK_SECRET_KEY</code>, and optionally <code class="text-ink">AIRSCROBBLE_ENCRYPTION_KEY</code> in <code class="text-ink">.env</code>. The compose file mounts persistent volumes at <code class="text-ink">/app/data</code> and <code class="text-ink">/app/browser_data</code> and sets <code class="text-ink">shm_size: 1gb</code> so Chrome never crashes under low shared memory.
+            Optional: set <code class="text-ink">DASHBOARD_USERNAME</code>, <code class="text-ink">DASHBOARD_PASSWORD</code>, <code class="text-ink">FLASK_SECRET_KEY</code>, and optionally <code class="text-ink">AIRSCROBBLE_ENCRYPTION_KEY</code> in <code class="text-ink">.env</code>. The compose file mounts persistent volumes at <code class="text-ink">/app/data</code> and <code class="text-ink">/app/browser_data</code> and sets <code class="text-ink">shm_size: 1gb</code> so Chrome never crashes under low shared memory.
           </p>
         </div>
 

@@ -17,6 +17,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+from pathlib import Path
 from typing import Optional
 
 import requests
@@ -98,7 +99,7 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logging.getLogger().addHandler(MemoryLogHandler())
-log = logging.getLogger("airscrobble")
+log = logging.getLogger("nowheard")
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
@@ -108,6 +109,7 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 app.config["MAX_CONTENT_LENGTH"] = 1024**3
 
+_setup_code_lock = threading.Lock()
 _login_limiter = security.LoginRateLimiter(max_attempts=5, window_seconds=900)
 
 _restart_event = threading.Event()
@@ -328,11 +330,67 @@ def _start_session(user: dict) -> None:
     session.permanent = True
 
 
+_CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def _setup_code_path() -> Path:
+    return storage.DB_PATH.parent / ".setup-code"
+
+
+def _setup_code() -> str:
+    path = _setup_code_path()
+    with _setup_code_lock:
+        try:
+            saved = path.read_text().strip()
+        except OSError:
+            saved = ""
+        if saved:
+            return saved
+        letters = "".join(secrets.choice(_CODE_LETTERS) for _ in range(8))
+        code = f"{letters[:4]}-{letters[4:]}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            f.write(code)
+    return code
+
+
+def _setup_code_matches(given: str) -> bool:
+    clean = re.sub(r"[^A-Z0-9]", "", given.upper())
+    return hmac.compare_digest(clean, _setup_code().replace("-", ""))
+
+
 def _needs_first_account() -> bool:
     if DASHBOARD_PASS:
         storage.ensure_default_admin(DASHBOARD_USER, DASHBOARD_PASS)
         return False
     return storage.user_count() == 0
+
+
+def _error_page(status: int, heading: str, message: str):
+    if request.path.startswith(("/api/", "/1/", "/apis/")):
+        return jsonify({"ok": False, "error": message}), status
+    g.setdefault("user", None)
+    return render_template("error.html", heading=heading, message=message), status
+
+
+@app.errorhandler(404)
+def page_not_found(_exc):
+    return _error_page(404, "Page Not Found", "That page doesn't exist, or it moved.")
+
+
+@app.errorhandler(405)
+def method_not_allowed(_exc):
+    return _error_page(405, "That Didn't Work", "That page can't be opened this way.")
+
+
+@app.errorhandler(413)
+def upload_too_large(_exc):
+    return _error_page(413, "File Too Large", "That file is too large to upload.")
+
+
+@app.errorhandler(500)
+def server_error(_exc):
+    return _error_page(500, "Something Went Wrong", "Nowheard hit a problem. Your history is safe. Try again, and check Logs if it keeps happening.")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -346,12 +404,17 @@ def login():
         blocked, retry_after = _login_limiter.is_blocked(client_ip)
         if blocked:
             error = f"Too many failed attempts. Try again in {max(1, retry_after // 60)} minute(s)."
-            return render_template("login.html", error=error, first_run=first_run), 429
+            return render_template("login.html", error=error, first_run=first_run, setup_code=""), 429
         u = request.form.get("username", "")
         p = request.form.get("password", "")
         if first_run:
             confirm = request.form.get("confirm", "")
-            if len(u.strip()) < 2:
+            setup_code = request.form.get("setup_code", "").strip()
+            if not _setup_code_matches(setup_code):
+                _login_limiter.record_failure(client_ip)
+                error = "That setup code isn't right. Check the installer, or run: docker logs nowheard"
+                setup_code = ""
+            elif len(u.strip()) < 2:
                 error = "Choose a username with at least 2 characters."
             elif len(p) < 8:
                 error = "Use a password with at least 8 characters."
@@ -363,11 +426,13 @@ def login():
                 except Exception as exc:
                     error = str(exc)
                 else:
+                    _setup_code_path().unlink(missing_ok=True)
+                    _login_limiter.clear(client_ip)
                     user = storage.authenticate_user(u, p)
                     if user:
                         _start_session(user)
                         return redirect(url_for("setup_page"))
-            return render_template("login.html", error=error, first_run=True), 400
+            return render_template("login.html", error=error, first_run=True, setup_code=setup_code, username=u.strip()), 400
         user = storage.authenticate_user(u, p)
         if user:
             _login_limiter.clear(client_ip)
@@ -375,7 +440,8 @@ def login():
             return redirect(url_for("index"))
         _login_limiter.record_failure(client_ip)
         error = "Incorrect username or password."
-    return render_template("login.html", error=error, first_run=first_run)
+    code = request.args.get("code", "").strip() if first_run else ""
+    return render_template("login.html", error=error, first_run=first_run, setup_code=code[:12])
 
 
 @app.route("/logout")
@@ -770,7 +836,7 @@ def _fetch_badge_art_data_uri(artwork_url: str, artist: str, track: str) -> str:
     try:
         import requests as _req
 
-        r = _req.get(url, timeout=6, headers={"User-Agent": "AirScrobble/1.0"})
+        r = _req.get(url, timeout=6, headers={"User-Agent": f"{APP_NAME}/1.0"})
         if r.status_code != 200 or not r.content or len(r.content) > 600_000:
             return ""
         ctype = (r.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
@@ -1726,7 +1792,7 @@ def api_library_export():
         return Response(
             buf.getvalue(),
             mimetype="text/csv",
-            headers={"Content-Disposition": "attachment; filename=airscrobble-library.csv"},
+            headers={"Content-Disposition": "attachment; filename=nowheard-library.csv"},
         )
     return jsonify({"count": len(rows), "items": rows})
 
@@ -1895,7 +1961,7 @@ def _lb_listen_to_track(listen: dict, now_playing: bool) -> Optional[sources.Sou
 def lb_validate_token():
     if not _verify_webhook_token():
         return jsonify({"code": 200, "message": "Token invalid.", "valid": False}), 200
-    return jsonify({"code": 200, "message": "Token valid.", "valid": True, "user_name": "airscrobble"})
+    return jsonify({"code": 200, "message": "Token valid.", "valid": True, "user_name": "nowheard"})
 
 
 @app.route("/1/submit-listens", methods=["POST"])
@@ -2424,7 +2490,7 @@ def api_pipeline_overview():
         },
         {
             "id": "subsonic",
-            "name": "Navidrome / Subsonic",
+            "name": "Navidrome",
             "mode": "poll",
             "configured": bool(cfg.get("subsonic_url") and cfg.get("subsonic_user") and cfg.get("subsonic_password")),
             "enabled": cfg.get("subsonic_enabled") == "1",
@@ -2432,7 +2498,7 @@ def api_pipeline_overview():
         },
         {
             "id": "lastfm",
-            "name": "Last.fm Inbound",
+            "name": "Last.fm",
             "mode": "poll",
             "configured": storage.has_lastfm_configured(cfg),
             "enabled": cfg.get("source_mode", "apple_music") in ("lastfm", "both", "all"),
@@ -2440,7 +2506,7 @@ def api_pipeline_overview():
         },
         {
             "id": "listenbrainz",
-            "name": "ListenBrainz / Koito",
+            "name": "ListenBrainz",
             "mode": "poll",
             "configured": storage.has_listenbrainz_configured(cfg),
             "enabled": cfg.get("source_mode", "apple_music") in ("listenbrainz", "both", "all"),
@@ -2448,7 +2514,7 @@ def api_pipeline_overview():
         },
         {
             "id": "webscrobbler",
-            "name": "WebScrobbler",
+            "name": "Web Scrobbler",
             "mode": "webhook",
             "configured": bool(wh_tok),
             "enabled": True,
@@ -2456,7 +2522,7 @@ def api_pipeline_overview():
         },
         {
             "id": "webhook",
-            "name": "iOS Shortcuts / API",
+            "name": "Shortcuts & Scripts",
             "mode": "webhook",
             "configured": bool(wh_tok),
             "enabled": True,
@@ -2467,21 +2533,21 @@ def api_pipeline_overview():
     clients_list = [
         {
             "id": "spotify",
-            "name": "Spotify (Free & Blends)",
+            "name": "Spotify",
             "configured": bool(cfg.get("spotify_sp_dc")),
             "enabled": cfg.get("client_spotify_enabled", "1") != "0",
             "stat": _stat("client", "spotify"),
         },
         {
             "id": "lastfm",
-            "name": "Last.fm Scrobbler",
+            "name": "Last.fm",
             "configured": storage.has_lastfm_scrobbler_configured(cfg),
             "enabled": cfg.get("client_lastfm_enabled") == "1" or cfg.get("apple_to_lastfm") == "1",
             "stat": _stat("client", "lastfm"),
         },
         {
             "id": "listenbrainz",
-            "name": "ListenBrainz / Koito",
+            "name": "ListenBrainz",
             "configured": bool(cfg.get("listenbrainz_token")),
             "enabled": cfg.get("client_listenbrainz_enabled") == "1" or cfg.get("apple_to_listenbrainz") == "1",
             "stat": _stat("client", "listenbrainz"),
@@ -3233,6 +3299,8 @@ def start_background_workers() -> None:
         storage.db_init()
         if DASHBOARD_PASS:
             storage.ensure_default_admin(DASHBOARD_USER, DASHBOARD_PASS)
+        elif storage.user_count() == 0:
+            log.info("Setup code: %s. Open Nowheard in your browser and enter it to create your account.", _setup_code())
         threading.Thread(target=source_poller_loop, daemon=True, name="poller").start()
         threading.Thread(target=playback_worker_loop, daemon=True, name="player").start()
         threading.Thread(target=playlist_sync_loop, daemon=True, name="playlists").start()
@@ -3245,7 +3313,7 @@ if os.getenv("NOWHEARD_START_WORKERS") == "1" or os.getenv("AIRSCROBBLE_START_WO
 
 def main() -> None:
     start_background_workers()
-    log.info("AirScrobble listening on http://0.0.0.0:5000")
+    log.info("Nowheard listening on http://0.0.0.0:5000")
     app.run(host="0.0.0.0", port=5000, debug=False)
 
 

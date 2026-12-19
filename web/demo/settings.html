@@ -88,12 +88,12 @@
 <div class="max-w-3xl space-y-6">
   <div>
     <h1 class="large-title">Settings</h1>
-    <p class="subhead mt-1">Configure your listening sources, Spotify Free web player, scrobblers, and optional filters.</p>
+    <p class="subhead mt-1">Your services, how songs are handled, and backups.</p>
   </div>
 
   <form id="settings-form" class="space-y-6">
     <section class="panel p-6 space-y-4">
-      <h2 class="text-[15px] font-semibold">Listening Source</h2>
+      <h2 class="text-[15px] font-semibold">Where You Listen</h2>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <label class="flex items-center gap-2.5 p-3 rounded-xl border border-sep bg-fill cursor-pointer hover:bg-fill">
           <input type="radio" name="source_mode" value="apple_music" checked>
@@ -109,46 +109,46 @@
         </label>
         <label class="flex items-center gap-2.5 p-3 rounded-xl border border-sep bg-fill cursor-pointer hover:bg-fill">
           <input type="radio" name="source_mode" value="all" >
-          <span class="text-sm font-medium">All Enabled</span>
+          <span class="text-sm font-medium">All of Them</span>
         </label>
       </div>
     </section>
 
     <section class="panel p-6 space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-[15px] font-semibold">Apple Music (Cloud History)</h2>
+        <h2 class="text-[15px] font-semibold">Apple Music</h2>
         <select name="apple_mode" id="apple-mode" class="field !w-auto text-xs py-1.5">
-          <option value="portal" selected>Nowheard Auth Portal (1-Click)</option>
-          <option value="musickit" >Own MusicKit Key (Apple Developer)</option>
-          <option value="web" >Web Token Fallback</option>
+          <option value="portal" selected>Sign in with Apple Music (Recommended)</option>
+          <option value="musickit" >Use my own Apple developer key</option>
+          <option value="web" >Paste a web token</option>
         </select>
       </div>
 
       <div id="portal-fields" class="space-y-4">
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Auth Portal URL</label>
+          <label for="apple-auth-server" class="block text-xs font-medium text-ink-2 mb-1.5">Sign-in page</label>
           <input type="url" id="apple-auth-server" name="apple_auth_server" value="https://nowheard.pages.dev" placeholder="https://nowheard.pages.dev" spellcheck="false" class="field font-mono text-xs">
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <button type="button" id="portal-connect-btn" class="btn-accent">Connect Apple Music</button>
-          <span id="portal-msg" class="text-xs font-medium text-ink-2">Opens official MusicKit sign-in and sends your token back here.</span>
+          <span id="portal-msg" class="text-xs font-medium text-ink-2">You'll sign in on Apple's page, then come straight back.</span>
         </div>
       </div>
 
       <div id="musickit-fields" class="hidden space-y-4">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="block text-xs font-medium text-ink-2 mb-1.5">Apple Team ID</label>
-            <input type="text" name="apple_team_id" value="" placeholder="10-character Team ID" spellcheck="false" class="field font-mono text-xs">
+            <label for="field-apple-team-id" class="block text-xs font-medium text-ink-2 mb-1.5">Apple Team ID</label>
+            <input id="field-apple-team-id" type="text" name="apple_team_id" value="" placeholder="10-character Team ID" spellcheck="false" class="field font-mono text-xs">
           </div>
           <div>
-            <label class="block text-xs font-medium text-ink-2 mb-1.5">MusicKit Key ID</label>
-            <input type="text" name="apple_key_id" value="" placeholder="10-character Key ID" spellcheck="false" class="field font-mono text-xs">
+            <label for="field-apple-key-id" class="block text-xs font-medium text-ink-2 mb-1.5">MusicKit Key ID</label>
+            <input id="field-apple-key-id" type="text" name="apple_key_id" value="" placeholder="10-character Key ID" spellcheck="false" class="field font-mono text-xs">
           </div>
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">MusicKit Private Key (.p8 PEM)</label>
-          <textarea name="apple_private_key" rows="3" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----" class="field font-mono text-xs"></textarea>
+          <label for="field-apple-private-key" class="block text-xs font-medium text-ink-2 mb-1.5">MusicKit Private Key (.p8 PEM)</label>
+          <textarea id="field-apple-private-key" name="apple_private_key" rows="3" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----" class="field font-mono text-xs"></textarea>
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <button type="button" id="musickit-auth-btn" class="btn-secondary">Connect Apple Music</button>
@@ -161,8 +161,8 @@
       </div>
 
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">Music User Token</label>
-        <input type="password" id="apple-user-token" name="apple_user_token" value="demo" placeholder="Filled automatically by Connect Apple Music, or paste media-user-token" spellcheck="false" class="field font-mono text-xs">
+        <label for="apple-user-token" class="block text-xs font-medium text-ink-2 mb-1.5">Apple Music token</label>
+        <input type="password" id="apple-user-token" name="apple_user_token" value="demo" placeholder="Filled in when you connect Apple Music" spellcheck="false" class="field font-mono text-xs">
       </div>
 
       <div class="flex items-center gap-3">
@@ -173,27 +173,27 @@
 
     <section class="panel p-6 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-[15px] font-semibold">Spotify Playback</h2>
+        <h2 class="text-[15px] font-semibold">Spotify</h2>
         <select name="spotify_mode" class="field !w-auto text-xs py-1.5">
-          <option value="free_web" selected>Free Web Player (Recommended)</option>
-          <option value="premium_api" >Premium Web API</option>
+          <option value="free_web" selected>Free account (Recommended)</option>
+          <option value="premium_api" >Premium account</option>
         </select>
       </div>
 
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">sp_dc Cookie</label>
-        <input type="password" name="spotify_sp_dc" value="" placeholder="Paste sp_dc cookie from open.spotify.com" spellcheck="false" class="field font-mono text-xs">
-        <p class="text-xs text-ink-3 mt-1.5">DevTools → Application → Cookies → open.spotify.com → sp_dc. Rotated cookies are persisted automatically while running.</p>
+        <label for="field-spotify-sp-dc" class="block text-xs font-medium text-ink-2 mb-1.5">Spotify login cookie (sp_dc)</label>
+        <input id="field-spotify-sp-dc" type="password" name="spotify_sp_dc" value="" placeholder="Paste sp_dc cookie from open.spotify.com" spellcheck="false" class="field font-mono text-xs">
+        <p class="text-xs text-ink-3 mt-1.5"><a class="text-accent" href="https://nowheard.pages.dev/wiki#spotify-cookie" target="_blank" rel="noopener">How to find this</a>. You only need to do it once, unless Spotify signs you out.</p>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Spotify Client ID (Optional)</label>
-          <input type="text" name="spotify_client_id" value="" placeholder="Improves search reliability" spellcheck="false" class="field font-mono text-xs">
+          <label for="field-spotify-client-id" class="block text-xs font-medium text-ink-2 mb-1.5">Client ID (optional)</label>
+          <input id="field-spotify-client-id" type="text" name="spotify_client_id" value="" placeholder="Improves search reliability" spellcheck="false" class="field font-mono text-xs">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Spotify Client Secret (Optional)</label>
-          <input type="password" name="spotify_client_secret" placeholder="Optional" class="field font-mono text-xs">
+          <label for="field-spotify-client-secret" class="block text-xs font-medium text-ink-2 mb-1.5">Client secret (optional)</label>
+          <input id="field-spotify-client-secret" type="password" name="spotify_client_secret" placeholder="Optional" class="field font-mono text-xs">
         </div>
       </div>
 
@@ -205,42 +205,42 @@
 
     <section class="panel p-6 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-[15px] font-semibold">Last.fm (Requires Last.fm Pro API Key)</h2>
+        <h2 class="text-[15px] font-semibold">Last.fm</h2>
         
-        <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-green/15 text-green">Scrobbler connected</span>
+        <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-green/15 text-green">Connected</span>
         
       </div>
       <p class="text-xs text-ink-2 leading-relaxed">
-        Last.fm now requires an active <strong class="text-ink">Last.fm Pro</strong> subscription on the API key owner's account to read recent tracks. If you don't have Last.fm Pro, use <strong class="text-ink">ListenBrainz</strong> below — it's 100% free with no API key required.
+        Sending plays to Last.fm is free with any account. Reading plays from Last.fm needs an API key from a <strong class="text-ink">Last.fm Pro</strong> account. ListenBrainz is free both ways.
       </p>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Last.fm Pro API Key</label>
-          <input type="text" name="lastfm_api_key" value="demo" placeholder="Your Last.fm Pro API key" spellcheck="false" class="field font-mono text-xs">
+          <label for="field-lastfm-api-key" class="block text-xs font-medium text-ink-2 mb-1.5">API key</label>
+          <input id="field-lastfm-api-key" type="text" name="lastfm_api_key" value="demo" placeholder="Your Last.fm API key" spellcheck="false" class="field font-mono text-xs">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Shared Secret (for Scrobbling)</label>
-          <input type="password" name="lastfm_api_secret" placeholder="Saved — leave blank to keep" class="field font-mono text-xs">
+          <label for="field-lastfm-api-secret" class="block text-xs font-medium text-ink-2 mb-1.5">Shared secret</label>
+          <input id="field-lastfm-api-secret" type="password" name="lastfm_api_secret" placeholder="Saved — leave blank to keep" class="field font-mono text-xs">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Username</label>
-          <input type="text" name="lastfm_username" value="demo" spellcheck="false" class="field">
+          <label for="field-lastfm-username" class="block text-xs font-medium text-ink-2 mb-1.5">Username</label>
+          <input id="field-lastfm-username" type="text" name="lastfm_username" value="demo" spellcheck="false" class="field">
         </div>
       </div>
       <div class="space-y-2.5 pt-1">
         <label class="flex items-center gap-2 text-[13px] text-ink-2">
           <input type="checkbox" id="lastfm-catchup" checked>
-          <span>Catch up recently scrobbled tracks from Last.fm (YouTube Music, Tidal, Plex, Jellyfin, SoundCloud, etc.)</span>
+          <span>Bring in plays other apps sent to Last.fm</span>
         </label>
         <label class="flex items-center gap-2 text-[13px] text-ink font-medium">
           <input type="checkbox" id="apple-to-lastfm" >
-          <span>Scrobble Apple Music plays to Last.fm (with automatic duplicate &amp; loop protection)</span>
+          <span>Send my plays to Last.fm</span>
         </label>
       </div>
       <div class="flex flex-wrap items-center gap-3 pt-1">
-        <button type="button" id="lastfm-connect-btn" class="btn-secondary">Reconnect Last.fm Scrobbler</button>
+        <button type="button" id="lastfm-connect-btn" class="btn-secondary">Reconnect Last.fm</button>
         
-        <button type="button" id="lastfm-disconnect-btn" class="btn-secondary text-red">Disconnect Scrobbler</button>
+        <button type="button" id="lastfm-disconnect-btn" class="btn-secondary text-red">Disconnect</button>
         
         <button type="button" id="test-lastfm-btn" class="btn-secondary">Test Last.fm</button>
         <span id="test-lastfm-msg" class="text-xs font-medium"></span>
@@ -249,31 +249,30 @@
 
     <section class="panel p-6 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-[15px] font-semibold">ListenBrainz / Koito / Maloja (Free, Custom Server Ready)</h2>
-        <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-green/15 text-green">100% Free</span>
+        <h2 class="text-[15px] font-semibold">ListenBrainz</h2>
       </div>
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">API Base URL (ListenBrainz, Koito, Maloja, or Custom)</label>
-        <input type="url" name="listenbrainz_url" value="https://api.listenbrainz.org/1" placeholder="https://api.listenbrainz.org/1 or https://koito.yourdomain.com/apis/listenbrainz/1" spellcheck="false" class="field font-mono text-xs">
+        <label for="field-listenbrainz-url" class="block text-xs font-medium text-ink-2 mb-1.5">Server address. Change it only if you use Koito or your own server.</label>
+        <input id="field-listenbrainz-url" type="url" name="listenbrainz_url" value="https://api.listenbrainz.org/1" placeholder="https://api.listenbrainz.org/1 or https://koito.yourdomain.com/apis/listenbrainz/1" spellcheck="false" class="field font-mono text-xs">
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Username (for Inbound Sync)</label>
-          <input type="text" name="listenbrainz_username" value="" placeholder="Your ListenBrainz username" spellcheck="false" class="field">
+          <label for="field-listenbrainz-username" class="block text-xs font-medium text-ink-2 mb-1.5">Username</label>
+          <input id="field-listenbrainz-username" type="text" name="listenbrainz_username" value="" placeholder="Your ListenBrainz username" spellcheck="false" class="field">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">User Token (Optional — Outbound Scrobbling)</label>
-          <input type="password" name="listenbrainz_token" placeholder="Saved — leave blank to keep" class="field font-mono text-xs">
+          <label for="field-listenbrainz-token" class="block text-xs font-medium text-ink-2 mb-1.5">User token, to send plays (optional)</label>
+          <input id="field-listenbrainz-token" type="password" name="listenbrainz_token" placeholder="Saved — leave blank to keep" class="field font-mono text-xs">
         </div>
       </div>
       <div class="space-y-2">
         <label class="flex items-center gap-2 text-[13px] text-ink-2">
           <input type="checkbox" id="listenbrainz-catchup" checked>
-          <span>Catch up recently scrobbled listens from ListenBrainz</span>
+          <span>Bring in plays other apps sent to ListenBrainz</span>
         </label>
         <label class="flex items-center gap-2 text-[13px] text-ink font-medium">
           <input type="checkbox" id="apple-to-listenbrainz" >
-          <span>Submit Apple Music plays to ListenBrainz automatically</span>
+          <span>Send my plays to ListenBrainz</span>
         </label>
       </div>
       <div class="flex items-center gap-3">
@@ -283,56 +282,56 @@
     </section>
 
     <section class="panel p-6 space-y-4">
-      <h2 class="text-[15px] font-semibold">Playback Timing, Optional Filters &amp; Alerts</h2>
+      <h2 class="text-[15px] font-semibold">Playback, Filters &amp; Alerts</h2>
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">Playback Length</label>
-        <select name="playback_length" class="field">
-          <option value="full" selected>Full song (Discord, Instagram, Tunesimo &amp; Blends)</option>
-          <option value="fast" >Fast sync (Minimum stream seconds only)</option>
+        <label for="field-playback-length" class="block text-xs font-medium text-ink-2 mb-1.5">How long Spotify plays each song</label>
+        <select id="field-playback-length" name="playback_length" class="field">
+          <option value="full" selected>The whole song (best for Instagram, Tunesimo, and Blends)</option>
+          <option value="fast" >Just long enough to count</option>
         </select>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Minimum stream seconds (30–180)</label>
-          <input type="number" name="min_stream_seconds" value="42" min="30" max="180" class="field tabular">
+          <label for="field-min-stream-seconds" class="block text-xs font-medium text-ink-2 mb-1.5">Shortest play, in seconds (30–180)</label>
+          <input id="field-min-stream-seconds" type="number" name="min_stream_seconds" value="42" min="30" max="180" class="field tabular">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Poll interval seconds (5–300)</label>
-          <input type="number" name="poll_interval" value="5" min="5" max="300" class="field tabular">
+          <label for="field-poll-interval" class="block text-xs font-medium text-ink-2 mb-1.5">Check for new plays every (5–300 seconds)</label>
+          <input id="field-poll-interval" type="number" name="poll_interval" value="5" min="5" max="300" class="field tabular">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Idle Chrome sleep minutes (0 = off)</label>
-          <input type="number" name="idle_sleep_minutes" value="20" min="0" max="1440" class="field tabular">
+          <label for="field-idle-sleep-minutes" class="block text-xs font-medium text-ink-2 mb-1.5">Close Spotify when idle for (minutes, 0 = never)</label>
+          <input id="field-idle-sleep-minutes" type="number" name="idle_sleep_minutes" value="20" min="0" max="1440" class="field tabular">
         </div>
       </div>
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">Ignore Filters (Optional — Comma-Separated Artists or Keywords)</label>
-        <input type="text" name="ignore_keywords" value="" placeholder="Leave blank to sync everything, e.g. White Noise, Rain Sounds" class="field">
+        <label for="field-ignore-keywords" class="block text-xs font-medium text-ink-2 mb-1.5">Ignore these artists or words (optional, separated by commas)</label>
+        <input id="field-ignore-keywords" type="text" name="ignore_keywords" value="" placeholder="White Noise, Rain Sounds" class="field">
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Quiet Hours Start (24h, Optional)</label>
-          <input type="text" name="quiet_hours_start" value="" placeholder="23:00" class="field font-mono text-xs">
+          <label for="field-quiet-hours-start" class="block text-xs font-medium text-ink-2 mb-1.5">Quiet hours start (optional)</label>
+          <input id="field-quiet-hours-start" type="text" name="quiet_hours_start" value="" placeholder="23:00" class="field font-mono text-xs">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Quiet Hours End (24h, Optional)</label>
-          <input type="text" name="quiet_hours_end" value="" placeholder="07:00" class="field font-mono text-xs">
+          <label for="field-quiet-hours-end" class="block text-xs font-medium text-ink-2 mb-1.5">Quiet hours end (optional)</label>
+          <input id="field-quiet-hours-end" type="text" name="quiet_hours_end" value="" placeholder="07:00" class="field font-mono text-xs">
         </div>
       </div>
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">Expiry Alert Webhook (Optional)</label>
-        <input type="url" name="notify_webhook_url" value="" placeholder="ntfy.sh topic URL, Discord webhook, or JSON endpoint" class="field">
+        <label for="field-notify-webhook-url" class="block text-xs font-medium text-ink-2 mb-1.5">Send alerts to (optional)</label>
+        <input id="field-notify-webhook-url" type="url" name="notify_webhook_url" value="" placeholder="ntfy topic or Discord webhook address" class="field">
       </div>
       <div class="pt-3 border-t border-sep/[0.08] space-y-1.5">
-        <label class="block text-xs font-medium text-ink-2">Push Scrobble &amp; Link Converter Webhook Token</label>
+        <label for="webhook-token" class="block text-xs font-medium text-ink-2">Token for shortcuts and scripts</label>
         <div class="flex items-center gap-2">
-          <input id="webhook-token" type="text" readonly value="77510a425e10ff2b983e9f3735ce6f2299ede4ac" class="field font-mono text-xs">
+          <input id="webhook-token" type="text" readonly value="ac24dc3a6e6d84330705c92bb959c35f78b54afb" class="field font-mono text-xs">
           <button type="button" id="copy-webhook-btn" class="btn-secondary shrink-0">Copy</button>
         </div>
         <p class="text-xs text-ink-3">Use <code class="font-mono text-ink-2">Authorization: Bearer &lt;token&gt;</code> with <code class="font-mono text-ink-2">POST /api/scrobble</code> or <code class="font-mono text-ink-2">POST /api/convert</code>.</p>
       </div>
       <div class="pt-3 border-t border-sep/[0.08] space-y-2">
-        <label class="block text-xs font-medium text-ink-2">Live "Now Playing" SVG Badge (GitHub README / Website)</label>
+        <label for="badge-md" class="block text-xs font-medium text-ink-2">Live badge for GitHub or your website</label>
         <div class="flex items-center gap-2">
           <input id="badge-md" type="text" readonly value="" class="field font-mono text-xs">
           <button type="button" id="copy-badge-btn" class="btn-secondary shrink-0">Copy</button>
@@ -428,10 +427,10 @@ form.addEventListener('submit', async e => {
     });
     if (r.status === 401) { location.href = '/login'; return; }
     const j = await r.json();
-    msg.textContent = j.ok ? 'Settings saved. Workers restarting.' : 'Failed to save settings.';
+    msg.textContent = j.ok ? 'Settings saved.' : 'Couldn’t save your settings. Try again.';
     msg.className = 'text-[13px] font-medium ' + (j.ok ? 'text-green' : 'text-red');
   } catch {
-    msg.textContent = 'Network error.';
+    msg.textContent = 'Couldn’t reach the server. Try again.';
     msg.className = 'text-[13px] font-medium text-red';
   } finally {
     btn.disabled = false;
@@ -574,7 +573,7 @@ $('copy-webhook-btn').addEventListener('click', async () => {
   setTimeout(() => $('copy-webhook-btn').textContent = 'Copy', 1500);
 });
 
-const badgeToken = '53f8c7265f01ce933035c4082a7256a900586862';
+const badgeToken = '0603205d672551764a4fdfa2015c0988a9642ab4';
 if ($('badge-md') && badgeToken) {
   $('badge-md').value = '![Now Playing](' + location.origin + '/badge.svg?token=' + badgeToken + ')';
 }
@@ -622,10 +621,10 @@ async function restoreBackup(extra = {}) {
   backupMessage('Backup restored.' + again + ' You may need to sign in with the account from that backup.', 'text-green');
   $('restore-done').classList.remove('hidden');
 }
-$('restore-file').addEventListener('change', (e) => {
+$('restore-file').addEventListener('change', async (e) => {
   restoreFile = e.target.files[0];
   e.target.value = '';
-  if (restoreFile && confirm('Replace everything here with this backup? A copy of your current data is kept on the server first.')) restoreBackup();
+  if (restoreFile && await NH.ask({ title: 'Restore this backup?', text: 'It replaces everything here. A copy of your current data is kept on the server first.', action: 'Restore', danger: true })) restoreBackup();
 });
 $('restore-go').addEventListener('click', () => {
   if (!$('restore-password').value) return $('restore-password').focus();

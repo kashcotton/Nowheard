@@ -23,6 +23,10 @@
   <a href="#legal--disclaimers">Legal &amp; Disclaimers</a>
 </p>
 
+```sh
+curl -fsSL https://nowheard.pages.dev/install.sh | sh
+```
+
 ---
 
 > [!WARNING]
@@ -108,7 +112,15 @@ Sources: Apple Music · Plex · Jellyfin · Navidrome/Subsonic
 
 ## Deployment
 
-### Docker Compose (VPS, Raspberry Pi 5, Home Server)
+### Quick install (Raspberry Pi, VPS, Home Server, Mac)
+
+```sh
+curl -fsSL https://nowheard.pages.dev/install.sh | sh
+```
+
+You need [Docker](https://docs.docker.com/get-started/get-docker/) and about 5 GB of free space. Open the link it shows and create your account. Run the same command again to update. [Ports, uninstalling, and more](docs/wiki/Deployment.md#quick-install).
+
+### Docker Compose (build it yourself)
 
 ```sh
 git clone https://github.com/kashcotton/Nowheard.git nowheard
@@ -117,7 +129,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open `http://<your-server-ip>:5000`, create your account, and follow the setup. Nothing needs to be edited in `.env`: the session secret and encryption key are generated on first start and kept in `data/`. Set `DASHBOARD_PASSWORD` only if you prefer a fixed admin login.
+Open `http://<your-server-ip>:5000`, enter the setup code from `docker logs nowheard`, create your account, and follow the setup. Nothing needs to be edited in `.env`: the session secret and encryption key are generated on first start and kept in `data/`. Set `DASHBOARD_PASSWORD` only if you prefer a fixed admin login.
 
 ### Coolify
 

@@ -1331,14 +1331,18 @@ def save_cached_apple_ids(mapping: dict[str, str]) -> None:
 def get_insights(days: int = 30) -> dict[str, Any]:
     since = int(datetime.now(timezone.utc).timestamp()) - days * 86400 if days > 0 else 0
     with connect_db() as conn:
-        total = conn.execute("SELECT COUNT(*) AS c FROM plays WHERE played_at >= ?", (since,)).fetchone()["c"]
+        totals = conn.execute(
+            "SELECT COUNT(*) AS plays, COUNT(DISTINCT LOWER(artist)) AS artists, COUNT(DISTINCT norm_key) AS tracks "
+            "FROM plays WHERE played_at >= ?",
+            (since,),
+        ).fetchone()
         artists = conn.execute(
             "SELECT artist, COUNT(*) AS plays FROM plays WHERE played_at >= ? "
             "GROUP BY LOWER(artist) ORDER BY plays DESC, LOWER(artist) LIMIT 10",
             (since,),
         ).fetchall()
         tracks = conn.execute(
-            "SELECT track, artist, COUNT(*) AS plays FROM plays WHERE played_at >= ? "
+            "SELECT track, artist, MAX(artwork) AS artwork, COUNT(*) AS plays FROM plays WHERE played_at >= ? "
             "GROUP BY norm_key ORDER BY plays DESC, norm_key LIMIT 10",
             (since,),
         ).fetchall()
@@ -1365,13 +1369,15 @@ def get_insights(days: int = 30) -> dict[str, Any]:
         day -= timedelta(days=1)
     return {
         "days": days,
-        "plays": int(total),
+        "plays": int(totals["plays"]),
+        "artists": int(totals["artists"]),
+        "tracks": int(totals["tracks"]),
         "match_rate": round(matched["good"] / matched["tried"] * 100, 1) if matched["tried"] else None,
         "streak_days": streak,
         "scrobbled_lastfm": scrobble_count(),
         "by_source": {r["source"]: int(r["plays"]) for r in by_source},
         "top_artists": [{"artist": r["artist"], "plays": int(r["plays"])} for r in artists],
-        "top_tracks": [{"track": r["track"], "artist": r["artist"], "plays": int(r["plays"])} for r in tracks],
+        "top_tracks": [{"track": r["track"], "artist": r["artist"], "artwork": r["artwork"] or "", "plays": int(r["plays"])} for r in tracks],
     }
 
 

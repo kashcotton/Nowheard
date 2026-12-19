@@ -11,7 +11,7 @@ from typing import Any, Callable, Optional
 import sources
 import storage
 
-log = logging.getLogger("airscrobble.pipeline")
+log = logging.getLogger("nowheard.pipeline")
 
 _RE_VIDEO_TAGS = re.compile(
     r"\s*[\(\[]\s*(?:official\s+(?:music\s+)?video|official\s+audio|official\s+lyric\s+video|lyric\s+video|lyrics|audio|hd|4k|hq)\s*[\)\]]",

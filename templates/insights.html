@@ -1,17 +1,43 @@
 {% extends "base.html" %}
-{% block title %}Insights &amp; Link Converter — {{ app_name }}{% endblock %}
+{% block title %}Insights — {{ app_name }}{% endblock %}
 
 {% block content %}
-<div class="space-y-8">
+<div class="space-y-10">
+  <section class="space-y-5">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 class="large-title">Insights</h1>
+        <p class="subhead mt-1">What you play most, from every source.</p>
+      </div>
+      <a href="/move" class="btn-secondary">Import or Export</a>
+    </div>
+    <div class="segmented" id="range" role="group" aria-label="Time range">
+      <button type="button" data-days="7" aria-pressed="false">Week</button>
+      <button type="button" data-days="30" aria-pressed="true">Month</button>
+      <button type="button" data-days="365" aria-pressed="false">Year</button>
+      <button type="button" data-days="0" aria-pressed="false">All Time</button>
+    </div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular">
+      <div class="card p-4"><p class="text-[13px] text-ink-2">Plays</p><p id="m-plays" class="text-[28px] leading-tight font-bold mt-1">–</p></div>
+      <div class="card p-4"><p class="text-[13px] text-ink-2">Artists</p><p id="m-artists" class="text-[28px] leading-tight font-bold mt-1">–</p></div>
+      <div class="card p-4"><p class="text-[13px] text-ink-2">Songs</p><p id="m-tracks" class="text-[28px] leading-tight font-bold mt-1">–</p></div>
+      <div class="card p-4"><p class="text-[13px] text-ink-2">Day streak</p><p id="m-streak" class="text-[28px] leading-tight font-bold mt-1">–</p></div>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+      <div><h2 class="title-2 mb-3">Top Artists</h2><div id="top-artists" class="list"></div></div>
+      <div><h2 class="title-2 mb-3">Top Songs</h2><div id="top-tracks" class="list"></div></div>
+    </div>
+    <p id="rate" class="group-footer hidden"></p>
+  </section>
+
   <section class="space-y-4">
     <div>
-      <h1 class="large-title">Universal Link Converter</h1>
-      <p class="subhead mt-1">Paste any Spotify, Apple Music, YouTube Music, or SoundCloud track link to convert across every platform.</p>
+      <h2 class="title-2">Convert a Link</h2>
+      <p class="subhead mt-1">Paste a song from Spotify, Apple Music, YouTube Music, or SoundCloud to find it on the others.</p>
     </div>
-
     <form id="convert-form" class="panel p-4 flex flex-col sm:flex-row gap-3">
-      <input id="convert-url" type="url" placeholder="Paste Spotify, Apple Music, YouTube Music, or SoundCloud track URL" class="field flex-1" required>
-      <button type="submit" id="convert-btn" class="btn-accent shrink-0">Convert Link</button>
+      <input id="convert-url" type="url" placeholder="Paste a song link" class="field flex-1" aria-label="Song link" required>
+      <button type="submit" id="convert-btn" class="btn-accent shrink-0">Convert</button>
     </form>
     <p id="convert-err" class="text-[13px] font-medium text-red hidden"></p>
 
@@ -26,68 +52,13 @@
       <div class="flex flex-wrap items-center gap-2 shrink-0">
         <a id="conv-apple" href="#" target="_blank" rel="noopener" class="btn-secondary">Apple Music</a>
         <a id="conv-spotify" href="#" target="_blank" rel="noopener" class="btn-secondary">Spotify</a>
-        <a id="conv-yt" href="#" target="_blank" rel="noopener" class="btn-secondary">YT Music</a>
+        <a id="conv-yt" href="#" target="_blank" rel="noopener" class="btn-secondary">YouTube Music</a>
         <a id="conv-sc" href="#" target="_blank" rel="noopener" class="btn-secondary">SoundCloud</a>
-        <button type="button" id="conv-copy" class="btn-primary">Copy Match</button>
+        <button type="button" id="conv-copy" class="btn-primary">Copy Link</button>
       </div>
     </div>
   </section>
 
-  <section class="space-y-5 pt-4 border-t border-sep/[0.08]">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h2 class="text-lg font-semibold tracking-[-0.02em]">Listening Insights</h2>
-        <p class="text-[13px] text-ink-2 mt-0.5">Private local analytics computed from your own {{ app_name }} database.</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <select id="range-select" class="field !w-auto text-xs py-1.5">
-          <option value="7">Last 7 days</option>
-          <option value="30" selected>Last 30 days</option>
-          <option value="0">All time</option>
-        </select>
-        <a href="/move" class="btn-secondary">Import or Export</a>
-      </div>
-    </div>
-
-    <div class="panel p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 tabular">
-      <div>
-        <p class="text-xs text-ink-2">Plays</p>
-        <p id="m-plays" class="text-2xl font-semibold mt-0.5">0</p>
-      </div>
-      <div>
-        <p class="text-xs text-ink-2">Active streak</p>
-        <p id="m-streak" class="text-2xl font-semibold mt-0.5">0d</p>
-      </div>
-      <div id="rate-tile" class="hidden">
-        <p class="text-xs text-ink-2">Spotify match accuracy</p>
-        <p id="m-rate" class="text-2xl font-semibold mt-0.5">100%</p>
-      </div>
-      <div>
-        <p class="text-xs text-ink-2">Last.fm scrobbles</p>
-        <p id="m-lfm" class="text-2xl font-semibold mt-0.5">0</p>
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-      <div class="panel overflow-hidden">
-        <div class="px-5 py-3.5 border-b border-sep/[0.08]">
-          <h3 class="text-sm font-semibold">Top Artists</h3>
-        </div>
-        <div id="top-artists" class="divide-y divide-sep/[0.06]">
-          <div class="px-5 py-8 text-center text-[13px] text-ink-2">No listening data yet.</div>
-        </div>
-      </div>
-
-      <div class="panel overflow-hidden">
-        <div class="px-5 py-3.5 border-b border-sep/[0.08]">
-          <h3 class="text-sm font-semibold">Top Tracks</h3>
-        </div>
-        <div id="top-tracks" class="divide-y divide-sep/[0.06]">
-          <div class="px-5 py-8 text-center text-[13px] text-ink-2">No listening data yet.</div>
-        </div>
-      </div>
-    </div>
-  </section>
 </div>
 
 <script>
@@ -104,7 +75,7 @@ $('convert-form').addEventListener('submit', async e => {
   const err = $('convert-err');
   const box = $('convert-result');
   btn.disabled = true;
-  btn.textContent = 'Matching...';
+  btn.textContent = 'Finding…';
   err.classList.add('hidden');
   box.classList.add('hidden');
   try {
@@ -115,7 +86,7 @@ $('convert-form').addEventListener('submit', async e => {
     });
     const j = await res.json();
     if (!res.ok || !j.ok) {
-      err.textContent = j.error || 'Could not convert link.';
+      err.textContent = j.error || 'Couldn’t find a match for that link.';
       err.classList.remove('hidden');
       return;
     }
@@ -136,7 +107,7 @@ $('convert-form').addEventListener('submit', async e => {
     box.classList.remove('hidden');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Convert Link';
+    btn.textContent = 'Convert';
   }
 });
 
@@ -144,57 +115,38 @@ $('conv-copy').addEventListener('click', async () => {
   if (!lastConvertedUrl) return;
   await navigator.clipboard.writeText(lastConvertedUrl);
   $('conv-copy').textContent = 'Copied';
-  setTimeout(() => $('conv-copy').textContent = 'Copy Match', 1500);
+  setTimeout(() => $('conv-copy').textContent = 'Copy Link', 1500);
 });
 
+let days = 30;
+
+const bar = (n, max) => `<div class="h-1.5 bg-fill-2 rounded-full overflow-hidden"><div class="h-full bg-accent rounded-full" style="width:${Math.max(4, Math.round((n / max) * 100))}%"></div></div>`;
+const entry = (picture, title, sub, n, max) => `<div class="row">${picture}<div class="flex-1 min-w-0 space-y-1.5"><div class="flex items-baseline justify-between gap-3"><span class="min-w-0 truncate"><span class="font-medium">${NH.esc(title)}</span>${sub ? ` <span class="text-[13px] text-ink-2">${NH.esc(sub)}</span>` : ''}</span><span class="text-[13px] text-ink-2 tabular shrink-0">${NH.number(n)}</span></div>${bar(n, max)}</div></div>`;
+const empty = '<p class="px-4 py-8 text-center text-[15px] text-ink-2">Nothing played in this period yet.</p>';
+
 async function loadInsights() {
-  const days = $('range-select').value;
-  const res = await fetch('/api/insights?days=' + encodeURIComponent(days));
-  if (res.status === 401) { location.href = '/login'; return; }
-  const d = await res.json();
-
-  $('m-plays').textContent = NH.number(d.plays || 0);
-  $('m-streak').textContent = (d.streak_days || 0) + 'd';
-  $('rate-tile').classList.toggle('hidden', d.match_rate == null);
-  $('m-rate').textContent = (d.match_rate ?? 100) + '%';
-  $('m-lfm').textContent = d.scrobbled_lastfm || 0;
-
+  const wanted = days;
+  const d = await NH.json('/api/insights?days=' + days);
+  if (wanted !== days) return;
+  $('m-plays').textContent = NH.number(d.plays);
+  $('m-artists').textContent = NH.number(d.artists);
+  $('m-tracks').textContent = NH.number(d.tracks);
+  $('m-streak').textContent = NH.number(d.streak_days);
   const artists = d.top_artists || [];
-  const maxArtist = artists.length ? artists[0].plays : 1;
-  $('top-artists').innerHTML = artists.length ? artists.map(a => `
-    <div class="px-5 py-3 flex items-center gap-3">
-      <img src="${escapeHtml(NH.artistArt(a))}" alt="" loading="lazy" class="w-10 h-10 rounded-full object-cover bg-fill shrink-0">
-      <div class="flex-1 min-w-0 space-y-1.5">
-        <div class="flex items-center justify-between text-[13px]">
-          <span class="font-medium truncate">${escapeHtml(a.artist)}</span>
-          <span class="text-xs text-ink-2 tabular shrink-0">${a.plays}</span>
-        </div>
-        <div class="h-1.5 bg-fill-2 rounded-full overflow-hidden">
-          <div class="h-full bg-accent rounded-full" style="width: ${Math.max(6, Math.round((a.plays / maxArtist) * 100))}%"></div>
-        </div>
-      </div>
-    </div>
-  `).join('') : '<div class="px-5 py-8 text-center text-[13px] text-ink-2">No listening data for this window yet.</div>';
-
   const tracks = d.top_tracks || [];
-  const maxTrack = tracks.length ? tracks[0].plays : 1;
-  $('top-tracks').innerHTML = tracks.length ? tracks.map(t => `
-    <div class="px-5 py-3 space-y-1.5">
-      <div class="flex items-center justify-between gap-3 text-[13px]">
-        <div class="min-w-0">
-          <p class="font-medium truncate">${escapeHtml(t.track)}</p>
-          <p class="text-xs text-ink-2 truncate">${escapeHtml(t.artist)}</p>
-        </div>
-        <span class="text-xs text-ink-2 tabular shrink-0">${t.plays}</span>
-      </div>
-      <div class="h-1.5 bg-fill-2 rounded-full overflow-hidden">
-        <div class="h-full bg-green rounded-full" style="width: ${Math.max(6, Math.round((t.plays / maxTrack) * 100))}%"></div>
-      </div>
-    </div>
-  `).join('') : '<div class="px-5 py-8 text-center text-[13px] text-ink-2">No listening data for this window yet.</div>';
+  $('top-artists').innerHTML = artists.map((a) => entry(`<img src="${escapeHtml(NH.artistArt(a))}" alt="" loading="lazy" class="w-11 h-11 rounded-full object-cover bg-fill shrink-0">`, a.artist, '', a.plays, artists[0].plays)).join('') || empty;
+  $('top-tracks').innerHTML = tracks.map((t) => entry(`<img src="${escapeHtml(NH.art(t))}" alt="" loading="lazy" class="w-11 h-11 rounded-[8px] object-cover bg-fill shrink-0">`, t.track, t.artist, t.plays, tracks[0].plays)).join('') || empty;
+  $('rate').classList.toggle('hidden', d.match_rate == null);
+  $('rate').textContent = `${d.match_rate}% of songs were found on Spotify in this period.`;
 }
 
-$('range-select').addEventListener('change', loadInsights);
+$('range').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-days]');
+  if (!b) return;
+  days = Number(b.dataset.days);
+  $('range').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  loadInsights();
+});
 loadInsights();
 </script>
 {% endblock %}

@@ -425,6 +425,18 @@
     box-shadow: var(--shadow-lg);
   }
 
+  .ask {
+    @apply m-auto w-[min(420px,calc(100vw-32px))] p-0 rounded-[20px] text-ink;
+    background: rgb(var(--card));
+    box-shadow: 0 24px 80px rgb(0 0 0 / 0.35);
+  }
+  .ask::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center rounded-full px-5 min-h-[36px] text-[15px] font-semibold text-white bg-red;
+  }
+
   .sheet {
     background: rgb(var(--card));
     border-radius: 16px;

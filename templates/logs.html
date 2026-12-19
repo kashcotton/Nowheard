@@ -1,28 +1,28 @@
 {% extends "base.html" %}
-{% block title %}Live Logs — {{ app_name }}{% endblock %}
+{% block title %}Logs — {{ app_name }}{% endblock %}
 
 {% block content %}
 <div class="space-y-5">
   <div class="flex flex-wrap items-end justify-between gap-4">
     <div>
-      <h1 class="large-title">Live Worker Logs</h1>
-      <p class="subhead mt-1">Real-time container diagnostics for source polling, Spotify playback, playlists, and scrobblers.</p>
+      <h1 class="large-title">Logs</h1>
+      <p class="subhead mt-1">What Nowheard is doing right now. Useful when something isn't working.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <select id="log-level" class="field !w-auto text-xs py-1.5">
-        <option value="ALL">All Levels</option>
-        <option value="INFO">INFO</option>
-        <option value="WARNING">WARNING</option>
-        <option value="ERROR">ERROR</option>
+      <select id="log-level" aria-label="Show" class="field !w-auto text-xs py-1.5">
+        <option value="ALL">Everything</option>
+        <option value="INFO">Activity</option>
+        <option value="WARNING">Warnings</option>
+        <option value="ERROR">Errors</option>
       </select>
-      <button type="button" id="copy-logs-btn" class="btn-secondary">Copy Logs</button>
-      <button type="button" id="refresh-logs-btn" class="btn-primary !py-1.5 !px-4 !text-xs">Refresh</button>
+      <button type="button" id="copy-logs-btn" class="btn-secondary">Copy</button>
+      <button type="button" id="refresh-logs-btn" class="btn-secondary">Refresh</button>
     </div>
   </div>
 
   <div class="panel overflow-hidden">
-    <div id="log-container" class="p-4 font-mono text-xs leading-relaxed max-h-[68vh] overflow-y-auto space-y-1 bg-card2">
-      <div class="text-ink-3">Loading logs...</div>
+    <div id="log-container" tabindex="0" aria-label="Log entries" class="p-4 font-mono text-xs leading-relaxed max-h-[68vh] overflow-y-auto space-y-1 bg-card2">
+      <div class="text-ink-3">Loading…</div>
     </div>
   </div>
 </div>
@@ -41,10 +41,13 @@ async function loadLogs() {
   if (res.status === 401) { location.href = '/login'; return; }
   const data = await res.json();
   const items = data.items || [];
+  const before = latestLines.join('\n');
   latestLines = items.map(e => `${e.time} [${e.level}] ${e.logger}: ${e.message}`);
   const el = $('log-container');
+  if (items.length && latestLines.join('\n') === before) return;
+  const follow = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   if (!items.length) {
-    el.innerHTML = '<div class="text-ink-3">No log entries matching this level yet.</div>';
+    el.innerHTML = '<div class="text-ink-3">Nothing here yet.</div>';
     return;
   }
   const colors = {
@@ -56,10 +59,10 @@ async function loadLogs() {
     <div class="flex gap-2.5 ${colors[e.level] || 'text-ink-2'}">
       <span class="text-ink-3 shrink-0 tabular">${escapeHtml(e.time)}</span>
       <span class="font-semibold shrink-0 w-16">${escapeHtml(e.level)}</span>
-      <span class="break-all">${escapeHtml(e.message)}</span>
+      <span class="break-words min-w-0">${escapeHtml(e.message)}</span>
     </div>
   `).join('');
-  el.scrollTop = el.scrollHeight;
+  if (follow) el.scrollTop = el.scrollHeight;
 }
 
 $('log-level').addEventListener('change', loadLogs);
@@ -67,10 +70,10 @@ $('refresh-logs-btn').addEventListener('click', loadLogs);
 $('copy-logs-btn').addEventListener('click', async () => {
   await navigator.clipboard.writeText(latestLines.join('\n'));
   $('copy-logs-btn').textContent = 'Copied';
-  setTimeout(() => $('copy-logs-btn').textContent = 'Copy Logs', 1500);
+  setTimeout(() => $('copy-logs-btn').textContent = 'Copy', 1500);
 });
 
 loadLogs();
-setInterval(loadLogs, 4000);
+setInterval(() => { if (!document.hidden) loadLogs(); }, 4000);
 </script>
 {% endblock %}

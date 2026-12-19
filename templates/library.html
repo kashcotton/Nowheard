@@ -6,13 +6,13 @@
   <div class="flex flex-wrap items-end justify-between gap-4">
     <div>
       <h1 class="large-title">Library</h1>
-      <p id="lib-subtitle" class="subhead mt-1 tabular">Loading your cross-platform catalog...</p>
+      <p id="lib-subtitle" class="subhead mt-1 tabular">Loading…</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" id="import-main-btn" class="btn-accent">Import Library</button>
-      <button type="button" id="toggle-ext-btn" class="btn-secondary">Add YT / SoundCloud</button>
-      <button type="button" id="enrich-art-btn" class="btn-secondary">Fetch Covers</button>
-      <a href="/api/library/export?format=csv" class="btn-secondary">Export CSV</a>
+      <button type="button" id="toggle-ext-btn" class="btn-secondary">Add YouTube or SoundCloud</button>
+      <button type="button" id="enrich-art-btn" class="btn-secondary">Find Missing Covers</button>
+      <a href="/api/library/export?format=csv" class="btn-secondary">Export</a>
     </div>
   </div>
 
@@ -20,12 +20,12 @@
 
   <div id="ext-drawer" class="hidden grid grid-cols-1 md:grid-cols-2 gap-3.5">
     <form id="yt-import-form" class="panel p-3.5 flex items-center gap-2.5">
-      <input id="yt-url" type="url" placeholder="Paste YouTube Music playlist URL" class="field flex-1 text-xs !py-2" required>
-      <button type="submit" id="yt-btn" class="btn-primary !py-2 !px-4 !text-xs shrink-0">Import YT</button>
+      <input id="yt-url" aria-label="YouTube Music playlist link" type="url" placeholder="Paste YouTube Music playlist URL" class="field flex-1 text-xs !py-2" required>
+      <button type="submit" id="yt-btn" class="btn-primary !py-2 !px-4 !text-xs shrink-0">Import</button>
     </form>
     <form id="sc-import-form" class="panel p-3.5 flex items-center gap-2.5">
-      <input id="sc-user" type="text" placeholder="SoundCloud username or profile URL" class="field flex-1 text-xs !py-2" required>
-      <button type="submit" id="sc-btn" class="btn-primary !py-2 !px-4 !text-xs shrink-0">Import SC</button>
+      <input id="sc-user" aria-label="SoundCloud profile" type="text" placeholder="SoundCloud username or profile URL" class="field flex-1 text-xs !py-2" required>
+      <button type="submit" id="sc-btn" class="btn-primary !py-2 !px-4 !text-xs shrink-0">Import</button>
     </form>
   </div>
 
@@ -35,24 +35,24 @@
       <span><strong id="gap-am" class="text-ink font-semibold">0</strong> only on Apple Music</span>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <button type="button" id="sync-to-apple-btn" class="btn-secondary !py-1.5 !px-3.5 !text-xs">Sync Missing → Apple</button>
-      <button type="button" id="sync-to-spotify-btn" class="btn-secondary !py-1.5 !px-3.5 !text-xs">Sync Missing → Spotify</button>
+      <button type="button" id="sync-to-apple-btn" class="btn-secondary !py-1.5 !px-3.5 !text-xs">Add Missing to Apple Music</button>
+      <button type="button" id="sync-to-spotify-btn" class="btn-secondary !py-1.5 !px-3.5 !text-xs">Add Missing to Spotify</button>
     </div>
   </div>
 
   <div class="panel p-3 flex flex-wrap items-center justify-between gap-3">
-    <div class="inline-flex items-center p-1 rounded-full bg-card2 border border-sep/[0.08]" id="view-tabs" role="tablist">
-      <button type="button" data-view="grid" class="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-ink text-inverse transition-colors">Songs</button>
-      <button type="button" data-view="albums" class="px-3.5 py-1.5 rounded-full text-xs font-medium text-ink-2 hover:text-ink transition-colors">Albums</button>
-      <button type="button" data-view="artists" class="px-3.5 py-1.5 rounded-full text-xs font-medium text-ink-2 hover:text-ink transition-colors">Artists</button>
-      <button type="button" data-view="list" class="px-3.5 py-1.5 rounded-full text-xs font-medium text-ink-2 hover:text-ink transition-colors">List</button>
+    <div class="segmented" id="view-tabs" role="group" aria-label="View">
+      <button type="button" data-view="grid" aria-pressed="true">Songs</button>
+      <button type="button" data-view="albums" aria-pressed="false">Albums</button>
+      <button type="button" data-view="artists" aria-pressed="false">Artists</button>
+      <button type="button" data-view="list" aria-pressed="false">List</button>
     </div>
 
     <div class="flex flex-wrap items-center gap-2 flex-1 justify-end">
-      <input id="lib-search" type="search" placeholder="Filter by title, artist, or album" class="field !w-full sm:!w-56 !py-1.5 text-xs">
-      <select id="platform-select" class="field !w-auto !py-1.5 text-xs">
+      <input id="lib-search" type="search" placeholder="Search" aria-label="Search your library" class="field !w-full sm:!w-56 !py-1.5 text-xs">
+      <select id="platform-select" aria-label="Service" class="field !w-auto !py-1.5 text-xs">
         <option value="all">All Platforms</option>
-        <option value="both">Synced (Both)</option>
+        <option value="both">On Both</option>
         <option value="spotify_only">Spotify Only</option>
         <option value="apple_only">Apple Only</option>
         <option value="ytmusic">YouTube Music</option>
@@ -216,7 +216,7 @@ function filterByText(text) {
   activeView = 'grid';
   document.querySelectorAll('#view-tabs button').forEach(b => {
     const on = b.dataset.view === 'grid';
-    b.className = 'px-3.5 py-1.5 rounded-full text-xs transition-colors ' + (on ? 'font-semibold bg-ink text-inverse' : 'font-medium text-ink-2 hover:text-ink');
+    b.setAttribute('aria-pressed', String(on));
   });
   loadLibrary();
 }
@@ -248,7 +248,7 @@ document.querySelectorAll('#view-tabs button').forEach(btn => {
     activeView = btn.dataset.view;
     document.querySelectorAll('#view-tabs button').forEach(b => {
       const on = b === btn;
-      b.className = 'px-3.5 py-1.5 rounded-full text-xs transition-colors ' + (on ? 'font-semibold bg-ink text-inverse' : 'font-medium text-ink-2 hover:text-ink');
+      b.setAttribute('aria-pressed', String(on));
     });
     renderCatalog();
   });

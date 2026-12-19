@@ -14,7 +14,7 @@ import requests
 import songkeys
 import storage
 
-log = logging.getLogger("airscrobble.sources")
+log = logging.getLogger("nowheard.sources")
 
 APPLE_API_BASE = "https://api.music.apple.com/v1"
 APPLE_WEB_BASE = "https://music.apple.com"
@@ -1296,7 +1296,7 @@ class ListenBrainzClient:
         }
         if album.strip():
             meta["release_name"] = album.strip()
-        info: dict[str, Any] = {"submission_client": "AirScrobble"}
+        info: dict[str, Any] = {"submission_client": "Nowheard"}
         if duration and duration > 0:
             info["duration_ms"] = int(duration) * 1000
         if isrc:
@@ -1869,7 +1869,7 @@ class SubsonicSourceClient:
             "t": token,
             "s": salt,
             "v": "1.16.1",
-            "c": "AirScrobble",
+            "c": "Nowheard",
             "f": "json",
         }
 
@@ -2131,7 +2131,7 @@ def send_expiry_alert(webhook_url: str, service: str, message: str) -> None:
         if "discord.com/api/webhooks" in url:
             requests.post(url, json={"content": text}, timeout=8)
         elif "ntfy.sh" in url or "/ntfy" in url:
-            requests.post(url, data=text.encode("utf-8"), headers={"Title": "AirScrobble Alert"}, timeout=8)
+            requests.post(url, data=text.encode("utf-8"), headers={"Title": "Nowheard Alert"}, timeout=8)
         else:
             requests.post(url, json={"service": service, "message": message, "text": text}, timeout=8)
     except Exception as exc:

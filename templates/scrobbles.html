@@ -200,7 +200,7 @@ if (isAdmin) {
     if (d.ok) { toast('Saved'); closeSheets(); load(); } else showError('edit-error', d.error || 'Couldn’t save. Nothing was changed.', []);
   });
   $('edit-delete').addEventListener('click', async () => {
-    if (!confirm(`Delete “${current.track}” from your history?`)) return;
+    if (!await NH.ask({ title: 'Delete this scrobble?', text: `${current.track} by ${current.artist}`, action: 'Delete', danger: true })) return;
     const d = await json(`/api/scrobbles/${current.id}`, { method: 'DELETE' });
     if (d.ok) { toast('Deleted'); closeSheets(); load(); } else toast('Couldn’t delete.', false);
   });

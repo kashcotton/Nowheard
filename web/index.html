@@ -105,6 +105,10 @@
           <a href="/demo" class="btn-accent !min-h-[48px] !px-7 !text-[17px]">Try the Live Demo</a>
           <a href="#deploy" class="btn-secondary !min-h-[48px] !px-7 !text-[17px]">Get Started</a>
         </div>
+        <div class="mt-6 mx-auto max-w-xl flex items-center gap-2 rounded-[14px] bg-fill pl-4 pr-2 py-1.5 text-left">
+          <code id="hero-install" class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap py-2 text-[13px] font-mono text-ink">curl -fsSL https://nowheard.pages.dev/install.sh | sh</code>
+          <button type="button" class="btn-plain shrink-0 text-[15px]" data-copy="hero-install" aria-label="Copy install command">Copy</button>
+        </div>
         <p class="mt-5 text-[13px] text-ink-3">Free and open source · Runs on a Raspberry Pi · About 60 MB of RAM</p>
       </div>
       <div class="max-w-6xl mx-auto px-5 pb-10 stage" id="hero-stage">
@@ -241,13 +245,22 @@
       </div>
       <div class="flex justify-center mb-6 reveal">
         <div class="segmented" role="tablist" aria-label="Install method">
-          <button type="button" role="tab" aria-selected="true" data-tab="compose">Docker Compose</button>
+          <button type="button" role="tab" aria-selected="true" data-tab="quick">Quick</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="compose">Compose</button>
           <button type="button" role="tab" aria-selected="false" data-tab="portainer">Portainer</button>
           <button type="button" role="tab" aria-selected="false" data-tab="coolify">Coolify</button>
         </div>
       </div>
       <div class="card p-6 sm:p-8 reveal">
-        <div data-panel="compose">
+        <div data-panel="quick">
+          <div class="flex items-center justify-between gap-4 mb-3">
+            <p class="font-semibold">Paste this into a terminal</p>
+            <button type="button" class="btn-plain text-[15px]" data-copy="quick-code">Copy</button>
+          </div>
+          <pre id="quick-code" class="rounded-[12px] bg-fill p-4 text-[13px] leading-relaxed overflow-x-auto font-mono">curl -fsSL https://nowheard.pages.dev/install.sh | sh</pre>
+          <p class="mt-3 text-[14px] text-ink-2 leading-relaxed">You need Docker and about 5 GB of free space. Run the same command again to update. Your history is kept. <a class="text-accent" href="https://github.com/kashcotton/Nowheard/blob/main/web/install.sh" target="_blank" rel="noopener">Read the script</a></p>
+        </div>
+        <div data-panel="compose" hidden>
           <div class="flex items-center justify-between gap-4 mb-3">
             <p class="font-semibold">Run these four commands</p>
             <button type="button" class="btn-plain text-[15px]" data-copy="compose-code">Copy</button>
@@ -259,7 +272,7 @@ docker compose up -d --build</pre>
         </div>
         <div data-panel="portainer" hidden>
           <p class="font-semibold mb-3">Use the prebuilt image</p>
-          <p class="text-ink-2 leading-relaxed">In Portainer, open <b class="text-ink">Stacks → Add stack</b>, paste <a class="text-accent" href="https://github.com/kashcotton/Nowheard/blob/main/portainer-stack.yml" target="_blank" rel="noopener">portainer-stack.yml</a>, and deploy. Images are built for both arm64 and amd64.</p>
+          <p class="text-ink-2 leading-relaxed">No terminal needed. In Portainer, open <b class="text-ink">Stacks → Add stack</b>, paste <a class="text-accent" href="https://github.com/kashcotton/Nowheard/blob/main/portainer-stack.yml" target="_blank" rel="noopener">portainer-stack.yml</a>, and deploy. CasaOS and other apps that accept a Docker Compose file can use the same one.</p>
         </div>
         <div data-panel="coolify" hidden>
           <p class="font-semibold mb-3">Deploy from Git</p>
@@ -271,7 +284,7 @@ docker compose up -d --build</pre>
         </div>
         <div class="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="rounded-[14px] bg-fill p-5"><p class="text-[13px] font-semibold text-accent">Step 1</p><p class="mt-1 font-semibold">Start it</p><p class="mt-1 text-[14px] text-ink-2">Use one of the options above.</p></div>
-          <div class="rounded-[14px] bg-fill p-5"><p class="text-[13px] font-semibold text-accent">Step 2</p><p class="mt-1 font-semibold">Create your account</p><p class="mt-1 text-[14px] text-ink-2">Open <code class="text-[13px]">http://your-server:5000</code>. No default password.</p></div>
+          <div class="rounded-[14px] bg-fill p-5"><p class="text-[13px] font-semibold text-accent">Step 2</p><p class="mt-1 font-semibold">Create your account</p><p class="mt-1 text-[14px] text-ink-2">Open the link it shows, usually on port 5000. No default password.</p></div>
           <div class="rounded-[14px] bg-fill p-5"><p class="text-[13px] font-semibold text-accent">Step 3</p><p class="mt-1 font-semibold">Follow the setup</p><p class="mt-1 text-[14px] text-ink-2">Pick where you listen and where plays should go.</p></div>
         </div>
       </div>

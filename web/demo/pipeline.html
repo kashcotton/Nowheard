@@ -92,20 +92,18 @@
     <button onclick="loadOverview()" class="btn-secondary text-xs">Refresh</button>
   </div>
 
-  <div id="toast" role="status" aria-live="polite" class="hidden rounded-xl px-4 py-3 text-sm border"></div>
-
   <section class="space-y-3">
     <div class="flex items-center justify-between">
-      <h2 class="text-sm font-semibold text-ink">Sources</h2>
-      <span class="text-xs text-ink-3">Inbound polling &amp; webhooks</span>
+      <h2 class="title-2">Sources</h2>
+      <span class="text-xs text-ink-3">Where plays come from</span>
     </div>
     <div id="sourcesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
   </section>
 
   <section class="space-y-3">
     <div class="flex items-center justify-between">
-      <h2 class="text-sm font-semibold text-ink">Clients</h2>
-      <span class="text-xs text-ink-3">Simultaneous fan-out destinations</span>
+      <h2 class="title-2">Destinations</h2>
+      <span class="text-xs text-ink-3">Where plays are sent</span>
     </div>
     <div id="clientsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
   </section>
@@ -114,25 +112,25 @@
   <section class="surface p-6 space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-base font-semibold text-ink">Media Servers &amp; Clients</h2>
-        <p class="text-xs text-ink-2 mt-0.5">Connect Plex, Jellyfin, Navidrome / Subsonic, and Maloja. All tokens are encrypted with AES-256-GCM.</p>
+        <h2 class="text-base font-semibold text-ink">Your Servers</h2>
+        <p class="text-xs text-ink-2 mt-0.5">Connect Plex, Jellyfin, Navidrome, or Maloja. Passwords and keys are encrypted.</p>
       </div>
-      <button onclick="saveIntegrations()" class="btn-primary text-xs">Save Connections</button>
+      <button onclick="saveIntegrations()" class="btn-primary text-xs">Save</button>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div class="rounded-xl bg-fill border border-sep/[0.08] p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-sm font-semibold text-ink">Plex Media Server</span>
+          <span class="text-sm font-semibold text-ink">Plex</span>
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
             <input id="plexEnabled" type="checkbox" class="accent-accent">
-            Poll enabled
+            On
           </label>
         </div>
-        <input id="plexUrl" type="url" class="field text-xs" placeholder="http://100.64.x.x:32400">
-        <input id="plexToken" type="password" class="field text-xs" placeholder="X-Plex-Token (leave blank to keep)">
+        <input id="plexUrl" aria-label="Plex address" type="url" class="field text-xs" placeholder="http://192.168.1.20:32400">
+        <input id="plexToken" aria-label="Plex token" type="password" class="field text-xs" placeholder="Plex token">
         <div class="flex gap-2">
-          <input id="plexUser" type="text" class="field text-xs" placeholder="Filter username (optional)">
+          <input id="plexUser" aria-label="Plex username" type="text" class="field text-xs" placeholder="Filter username (optional)">
           <button type="button" onclick="testService('plex')" class="btn-secondary text-xs shrink-0">Test</button>
         </div>
       </div>
@@ -142,80 +140,80 @@
           <span class="text-sm font-semibold text-ink">Jellyfin</span>
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
             <input id="jellyfinEnabled" type="checkbox" class="accent-accent">
-            Poll enabled
+            On
           </label>
         </div>
-        <input id="jellyfinUrl" type="url" class="field text-xs" placeholder="http://100.64.x.x:8096">
-        <input id="jellyfinKey" type="password" class="field text-xs" placeholder="API Key (leave blank to keep)">
+        <input id="jellyfinUrl" aria-label="Jellyfin address" type="url" class="field text-xs" placeholder="http://192.168.1.20:8096">
+        <input id="jellyfinKey" aria-label="Jellyfin API key" type="password" class="field text-xs" placeholder="API Key">
         <div class="flex gap-2">
-          <input id="jellyfinUser" type="text" class="field text-xs" placeholder="Filter username (optional)">
+          <input id="jellyfinUser" aria-label="Jellyfin username" type="text" class="field text-xs" placeholder="Filter username (optional)">
           <button type="button" onclick="testService('jellyfin')" class="btn-secondary text-xs shrink-0">Test</button>
         </div>
       </div>
 
       <div class="rounded-xl bg-fill border border-sep/[0.08] p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-sm font-semibold text-ink">Navidrome / Subsonic</span>
+          <span class="text-sm font-semibold text-ink">Navidrome</span>
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
             <input id="subsonicEnabled" type="checkbox" class="accent-accent">
-            Poll enabled
+            On
           </label>
         </div>
-        <input id="subsonicUrl" type="url" class="field text-xs" placeholder="http://100.64.x.x:4533">
-        <input id="subsonicUser" type="text" class="field text-xs" placeholder="Username">
+        <input id="subsonicUrl" aria-label="Navidrome address" type="url" class="field text-xs" placeholder="http://192.168.1.20:4533">
+        <input id="subsonicUser" aria-label="Navidrome username" type="text" class="field text-xs" placeholder="Username">
         <div class="flex gap-2">
-          <input id="subsonicPass" type="password" class="field text-xs" placeholder="Password (leave blank to keep)">
+          <input id="subsonicPass" aria-label="Navidrome password" type="password" class="field text-xs" placeholder="Password">
           <button type="button" onclick="testService('subsonic')" class="btn-secondary text-xs shrink-0">Test</button>
         </div>
       </div>
 
       <div class="rounded-xl bg-fill border border-sep/[0.08] p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-sm font-semibold text-ink">Maloja (Outbound Client)</span>
+          <span class="text-sm font-semibold text-ink">Maloja</span>
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
             <input id="malojaEnabled" type="checkbox" class="accent-accent">
-            Scrobble enabled
+            On
           </label>
         </div>
-        <input id="malojaUrl" type="url" class="field text-xs" placeholder="http://100.64.x.x:42010">
+        <input id="malojaUrl" aria-label="Maloja address" type="url" class="field text-xs" placeholder="http://192.168.1.20:42010">
         <div class="flex gap-2">
-          <input id="malojaKey" type="password" class="field text-xs" placeholder="API Key (leave blank to keep)">
+          <input id="malojaKey" aria-label="Maloja API key" type="password" class="field text-xs" placeholder="API Key">
           <button type="button" onclick="testService('maloja')" class="btn-secondary text-xs shrink-0">Test</button>
         </div>
-        <p class="text-[11px] text-ink-3">Receives scrobbles from Apple Music, Plex, Jellyfin, Navidrome, and WebScrobbler.</p>
+        <p class="text-[11px] text-ink-3">Maloja receives your plays. The others send plays to Nowheard.</p>
       </div>
     </div>
 
     <div class="pt-3 border-t border-sep/[0.08] space-y-2.5">
-      <div class="text-xs font-medium text-ink-2">Webhook Endpoints (authenticated via your encrypted webhook token)</div>
+      <div class="text-xs font-medium text-ink-2">Addresses for other apps. They include your private token, so don't share them.</div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
         <div class="flex items-center justify-between gap-2 rounded-lg bg-fill border border-sep/[0.07] px-3 py-2">
-          <span class="text-ink-2 shrink-0">WebScrobbler</span>
+          <span class="text-ink-2 shrink-0">Web Scrobbler</span>
           <code id="whWebscrobbler" class="text-ink truncate font-mono text-[11px]"></code>
           <button type="button" onclick="copyText('whWebscrobbler')" class="text-accent font-medium shrink-0">Copy</button>
         </div>
         <div class="flex items-center justify-between gap-2 rounded-lg bg-fill border border-sep/[0.07] px-3 py-2">
-          <span class="text-ink-2 shrink-0">Plex Webhook</span>
+          <span class="text-ink-2 shrink-0">Plex</span>
           <code id="whPlex" class="text-ink truncate font-mono text-[11px]"></code>
           <button type="button" onclick="copyText('whPlex')" class="text-accent font-medium shrink-0">Copy</button>
         </div>
         <div class="flex items-center justify-between gap-2 rounded-lg bg-fill border border-sep/[0.07] px-3 py-2">
-          <span class="text-ink-2 shrink-0">Jellyfin Webhook</span>
+          <span class="text-ink-2 shrink-0">Jellyfin</span>
           <code id="whJellyfin" class="text-ink truncate font-mono text-[11px]"></code>
           <button type="button" onclick="copyText('whJellyfin')" class="text-accent font-medium shrink-0">Copy</button>
         </div>
         <div class="flex items-center justify-between gap-2 rounded-lg bg-fill border border-sep/[0.07] px-3 py-2">
-          <span class="text-ink-2 shrink-0">Generic / iOS</span>
+          <span class="text-ink-2 shrink-0">Shortcuts &amp; scripts</span>
           <code id="whGeneric" class="text-ink truncate font-mono text-[11px]"></code>
           <button type="button" onclick="copyText('whGeneric')" class="text-accent font-medium shrink-0">Copy</button>
         </div>
         <div class="flex items-center justify-between gap-2 rounded-lg bg-fill border border-sep/[0.07] px-3 py-2">
-          <span class="text-ink-2 shrink-0">ListenBrainz API URL</span>
+          <span class="text-ink-2 shrink-0">ListenBrainz address</span>
           <code id="whLbUrl" class="text-ink truncate font-mono text-[11px]"></code>
           <button type="button" onclick="copyText('whLbUrl')" class="text-accent font-medium shrink-0">Copy</button>
         </div>
         <div class="flex items-center justify-between gap-2 rounded-lg bg-fill border border-sep/[0.07] px-3 py-2">
-          <span class="text-ink-2 shrink-0">ListenBrainz Token</span>
+          <span class="text-ink-2 shrink-0">ListenBrainz token</span>
           <code id="whLbToken" class="text-ink truncate font-mono text-[11px]"></code>
           <button type="button" onclick="copyText('whLbToken')" class="text-accent font-medium shrink-0">Copy</button>
         </div>
@@ -228,14 +226,14 @@
   <section class="surface p-6 space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-base font-semibold text-ink">Discord Status</h2>
-        <p class="text-xs text-ink-2 mt-0.5">Show native "Listening to Nowheard" status on Discord with album artwork, live timestamps, and up to two custom link buttons.</p>
+        <h2 class="text-base font-semibold text-ink">Discord</h2>
+        <p class="text-xs text-ink-2 mt-0.5">Show what you're playing on your Discord profile, with artwork and up to two buttons.</p>
       </div>
       <div class="flex items-center gap-2">
         <button type="button" onclick="testDiscordRpc()" class="btn-tinted text-xs">Send a Test</button>
         <a href="/api/discord/companion.py" class="btn-secondary text-xs">Download Helper</a>
         
-        <button onclick="saveDiscordRpc()" class="btn-primary text-xs">Save Discord</button>
+        <button onclick="saveDiscordRpc()" class="btn-primary text-xs">Save</button>
         
       </div>
     </div>
@@ -248,33 +246,33 @@
           <span class="text-sm font-semibold text-ink">Connection</span>
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
             <input id="dcEnabled" type="checkbox" class="accent-accent" >
-            Enabled
+            On
           </label>
         </div>
-        <input id="dcClientId" type="text" class="field text-xs font-mono" placeholder="Discord Application Client ID" >
-        <select id="dcDisplayMode" class="field text-xs" >
-          <option value="artist">Status header: Listening to Artist</option>
-          <option value="song">Status header: Listening to Song</option>
-          <option value="app">Status header: Listening to Nowheard</option>
+        <input id="dcClientId" aria-label="Discord application ID" type="text" class="field text-xs font-mono" placeholder="Discord application ID" >
+        <select id="dcDisplayMode" aria-label="What Discord shows" class="field text-xs" >
+          <option value="artist">Show “Listening to” the artist</option>
+          <option value="song">Show “Listening to” the song</option>
+          <option value="app">Show “Listening to Nowheard”</option>
         </select>
         <p class="text-[11px] text-ink-3 leading-relaxed">
-          Create an app named <span class="text-ink-2">Nowheard</span> at <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" class="text-ink underline">discord.com/developers/applications</a> and paste its Application ID here. Run <code class="text-ink-2">python3 nowheard-discord.py</code> on your Mac/PC (zero packages required) or mount your local Discord IPC socket.
+          Create an app named <span class="text-ink-2">Nowheard</span> at <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" class="text-ink underline">discord.com/developers/applications</a> and paste its Application ID here. Run <code class="text-ink-2">python3 nowheard-discord.py</code> on the computer where Discord is open.
         </p>
       </div>
 
       <div class="rounded-xl bg-fill border border-sep/[0.08] p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-sm font-semibold text-ink">Custom Buttons</span>
-          <span class="text-[11px] text-ink-3">Max 2 buttons</span>
+          <span class="text-sm font-semibold text-ink">Buttons</span>
+          <span class="text-[11px] text-ink-3">Up to two</span>
         </div>
         <div class="space-y-2">
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
             <input id="dcBtn1Enabled" type="checkbox" class="accent-accent" >
-            Button 1: Song link
+            Link to the song
           </label>
           <div class="grid grid-cols-2 gap-2">
-            <input id="dcBtn1Label" type="text" maxlength="32" class="field text-xs" placeholder="Listen to Track" >
-            <select id="dcBtn1Platform" class="field text-xs" >
+            <input id="dcBtn1Label" aria-label="First button text" type="text" maxlength="32" class="field text-xs" placeholder="Listen to Track" >
+            <select id="dcBtn1Platform" aria-label="First button opens" class="field text-xs" >
               <option value="spotify">Spotify</option>
               <option value="apple_music">Apple Music</option>
               <option value="ytmusic">YouTube Music</option>
@@ -288,11 +286,11 @@
         <div class="space-y-2 pt-2 border-t border-sep/[0.06]">
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
             <input id="dcBtn2Enabled" type="checkbox" class="accent-accent" >
-            Button 2: Custom / GitHub link
+            Your own link
           </label>
           <div class="grid grid-cols-2 gap-2">
-            <input id="dcBtn2Label" type="text" maxlength="32" class="field text-xs" placeholder="Nowheard on GitHub" >
-            <input id="dcBtn2Url" type="url" class="field text-xs" placeholder="https://github.com/kashcotton/Nowheard" >
+            <input id="dcBtn2Label" aria-label="Second button text" type="text" maxlength="32" class="field text-xs" placeholder="Nowheard on GitHub" >
+            <input id="dcBtn2Url" aria-label="Second button link" type="url" class="field text-xs" placeholder="https://github.com/kashcotton/Nowheard" >
           </div>
         </div>
       </div>
@@ -301,36 +299,36 @@
 
   <section class="surface p-6 space-y-5">
     <div>
-      <h2 class="text-base font-semibold text-ink">Metadata Transformers</h2>
-      <p class="text-xs text-ink-2 mt-0.5">Clean messy track titles, artist names, and albums before scrobbling.</p>
+      <h2 class="text-base font-semibold text-ink">Clean Up Titles</h2>
+      <p class="text-xs text-ink-2 mt-0.5">Fix messy song, artist, and album names before they're saved.</p>
     </div>
 
     <div class="flex flex-wrap gap-5 text-xs text-ink">
       <label class="flex items-center gap-2 cursor-pointer">
         <input id="tfVideo" type="checkbox" class="accent-accent" onchange="savePresets()" >
-        Strip YouTube / video tags <span class="text-ink-3">(Official Video, Audio, HD)</span>
+        Remove video tags <span class="text-ink-3">(Official Video, Audio, HD)</span>
       </label>
       <label class="flex items-center gap-2 cursor-pointer">
         <input id="tfRemaster" type="checkbox" class="accent-accent" onchange="savePresets()" >
-        Strip Remaster &amp; Deluxe tags
+        Remove “Remastered” and “Deluxe”
       </label>
       <label class="flex items-center gap-2 cursor-pointer">
         <input id="tfFeat" type="checkbox" class="accent-accent" onchange="savePresets()" >
-        Strip featuring credits <span class="text-ink-3">(feat. / ft.)</span>
+        Remove featured artists <span class="text-ink-3">(feat. / ft.)</span>
       </label>
     </div>
 
     
     <form id="addRuleForm" class="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-3 border-t border-sep/[0.08]">
-      <input id="ruleName" type="text" class="field text-xs md:col-span-3" placeholder="Rule name">
-      <select id="ruleField" class="field text-xs md:col-span-2">
+      <input id="ruleName" aria-label="Rule name" type="text" class="field text-xs md:col-span-3" placeholder="Rule name">
+      <select id="ruleField" aria-label="Apply to" class="field text-xs md:col-span-2">
         <option value="track">Track</option>
         <option value="artist">Artist</option>
         <option value="album">Album</option>
         <option value="all">All fields</option>
       </select>
-      <input id="rulePattern" type="text" class="field text-xs font-mono md:col-span-3" placeholder="Regex pattern" required>
-      <input id="ruleReplace" type="text" class="field text-xs font-mono md:col-span-2" placeholder="Replacement">
+      <input id="rulePattern" aria-label="Find" type="text" class="field text-xs font-mono md:col-span-3" placeholder="Find (regular expression)" required>
+      <input id="ruleReplace" aria-label="Replace with" type="text" class="field text-xs font-mono md:col-span-2" placeholder="Replace with">
       <button type="submit" class="btn-primary text-xs md:col-span-2">Add Rule</button>
     </form>
     
@@ -338,11 +336,11 @@
     <div id="rulesList" class="divide-y divide-sep/[0.06]"></div>
 
     <div class="pt-4 border-t border-sep/[0.08] space-y-2.5">
-      <div class="text-xs font-medium text-ink-2">Live Transformer Playground</div>
+      <div class="text-xs font-medium text-ink-2">Try it</div>
       <div class="grid grid-cols-1 md:grid-cols-10 gap-2.5">
-        <input id="testTrack" type="text" class="field text-xs md:col-span-4" value="Nights (2016 Remastered) (Official Audio)">
-        <input id="testArtist" type="text" class="field text-xs md:col-span-3" value="Frank Ocean">
-        <input id="testAlbum" type="text" class="field text-xs md:col-span-2" value="Blonde (Deluxe Edition)">
+        <input id="testTrack" aria-label="Song to try" type="text" class="field text-xs md:col-span-4" value="Nights (2016 Remastered) (Official Audio)">
+        <input id="testArtist" aria-label="Artist to try" type="text" class="field text-xs md:col-span-3" value="Frank Ocean">
+        <input id="testAlbum" aria-label="Album to try" type="text" class="field text-xs md:col-span-2" value="Blonde (Deluxe Edition)">
         <button type="button" onclick="runTransformTest()" class="btn-secondary text-xs md:col-span-1">Test</button>
       </div>
       <div id="testResult" class="hidden rounded-lg bg-fill border border-sep/[0.07] px-3.5 py-2.5 text-xs font-mono text-green"></div>
@@ -352,8 +350,8 @@
   <section class="surface p-6 space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-base font-semibold text-ink">Dead Letter Queue</h2>
-        <p class="text-xs text-ink-2 mt-0.5">Failed scrobble deliveries are preserved here and retried automatically with exponential backoff.</p>
+        <h2 class="text-base font-semibold text-ink">Waiting to Retry</h2>
+        <p class="text-xs text-ink-2 mt-0.5">Plays that couldn't be sent. Nowheard keeps trying on its own.</p>
       </div>
       
       <div class="flex items-center gap-2">
@@ -398,14 +396,7 @@ async function testDiscordRpc() {
   }
 }
 
-function showToast(msg, ok = true) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.className = 'rounded-xl px-4 py-3 text-sm border ' + (ok
-    ? 'bg-green/10 border-green/30 text-green'
-    : 'bg-red/10 border-red/30 text-red');
-  setTimeout(() => el.classList.add('hidden'), 4500);
-}
+const showToast = (msg, ok = true) => NH.toast(msg, ok);
 
 function esc(s) {
   const d = document.createElement('div');
@@ -415,7 +406,7 @@ function esc(s) {
 
 function copyText(id) {
   const txt = document.getElementById(id).textContent;
-  navigator.clipboard.writeText(txt).then(() => showToast('Webhook URL copied to clipboard.'));
+  navigator.clipboard.writeText(txt).then(() => showToast('Copied.'));
 }
 
 async function loadOverview() {
@@ -427,7 +418,7 @@ async function loadOverview() {
     const isErr = s.stat && s.stat.status === 'error';
     const dot = isErr ? 'bg-red' : (active ? 'bg-green' : 'bg-ink-3');
     const captured = (s.stat && s.stat.captured_count) || 0;
-    const last = (s.stat && s.stat.last_event) || (active ? 'Listening' : 'Not configured');
+    const last = (s.stat && s.stat.last_event) || (active ? 'Waiting for plays' : 'Not set up');
     return `
       <div class="surface p-4 flex flex-col justify-between gap-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -435,11 +426,10 @@ async function loadOverview() {
             <span class="w-2 h-2 rounded-full ${dot} shrink-0"></span>
             <span class="text-sm font-semibold text-ink truncate">${esc(s.name)}</span>
           </div>
-          <span class="text-[10px] uppercase tracking-wider text-ink-3 shrink-0">${esc(s.mode)}</span>
         </div>
         <div class="text-xs text-ink-2 truncate">${esc(last)}</div>
         <div class="flex items-center justify-between text-[11px] text-ink-3 pt-1 border-t border-sep/[0.06]">
-          <span>Captured</span>
+          <span>Plays received</span>
           <span class="font-mono text-ink">${captured}</span>
         </div>
       </div>`;
@@ -458,11 +448,11 @@ async function loadOverview() {
             <span class="w-2 h-2 rounded-full ${dot} shrink-0"></span>
             <span class="text-sm font-semibold text-ink truncate">${esc(c.name)}</span>
           </div>
-          ${isAdmin ? `<input type="checkbox" class="accent-accent cursor-pointer" ${c.enabled ? 'checked' : ''} onchange="toggleClient('${c.id}', this.checked)">` : ''}
+          ${isAdmin ? `<input type="checkbox" class="accent-accent cursor-pointer" aria-label="Send plays to ${esc(c.name)}" ${c.enabled ? 'checked' : ''} onchange="toggleClient('${c.id}', this.checked)">` : ''}
         </div>
-        <div class="text-xs text-ink-2 truncate">${esc((c.stat && c.stat.detail) || (c.configured ? (c.enabled ? 'Ready' : 'Disabled') : 'Not configured'))}</div>
+        <div class="text-xs text-ink-2 truncate">${esc((c.stat && c.stat.detail) || (c.configured ? (c.enabled ? 'Ready' : 'Off') : 'Not set up'))}</div>
         <div class="flex items-center justify-between text-[11px] text-ink-3 pt-1 border-t border-sep/[0.06]">
-          <span>Delivered: <span class="font-mono text-ink">${delivered}</span></span>
+          <span>Sent: <span class="font-mono text-ink">${delivered}</span></span>
           <span>Failed: <span class="font-mono ${failed ? 'text-red' : 'text-ink-2'}">${failed}</span></span>
         </div>
       </div>`;
@@ -472,21 +462,21 @@ async function loadOverview() {
     document.getElementById('plexUrl').value = d.config.plex_url || '';
     document.getElementById('plexUser').value = d.config.plex_user || '';
     document.getElementById('plexEnabled').checked = !!d.config.plex_enabled;
-    document.getElementById('plexToken').placeholder = d.config.has_plex_token ? 'Encrypted token saved (enter to replace)' : 'X-Plex-Token';
+    document.getElementById('plexToken').placeholder = d.config.has_plex_token ? 'Saved. Type to replace' : 'X-Plex-Token';
 
     document.getElementById('jellyfinUrl').value = d.config.jellyfin_url || '';
     document.getElementById('jellyfinUser').value = d.config.jellyfin_user || '';
     document.getElementById('jellyfinEnabled').checked = !!d.config.jellyfin_enabled;
-    document.getElementById('jellyfinKey').placeholder = d.config.has_jellyfin_key ? 'Encrypted API key saved (enter to replace)' : 'API Key';
+    document.getElementById('jellyfinKey').placeholder = d.config.has_jellyfin_key ? 'Saved. Type to replace' : 'API Key';
 
     document.getElementById('subsonicUrl').value = d.config.subsonic_url || '';
     document.getElementById('subsonicUser').value = d.config.subsonic_user || '';
     document.getElementById('subsonicEnabled').checked = !!d.config.subsonic_enabled;
-    document.getElementById('subsonicPass').placeholder = d.config.has_subsonic_password ? 'Encrypted password saved (enter to replace)' : 'Password';
+    document.getElementById('subsonicPass').placeholder = d.config.has_subsonic_password ? 'Saved. Type to replace' : 'Password';
 
     document.getElementById('malojaUrl').value = d.config.maloja_url || '';
     document.getElementById('malojaEnabled').checked = !!d.config.maloja_enabled;
-    document.getElementById('malojaKey').placeholder = d.config.has_maloja_key ? 'Encrypted API key saved (enter to replace)' : 'API Key';
+    document.getElementById('malojaKey').placeholder = d.config.has_maloja_key ? 'Saved. Type to replace' : 'API Key';
 
     document.getElementById('whWebscrobbler').textContent = d.webhooks.webscrobbler;
     document.getElementById('whPlex').textContent = d.webhooks.plex;
@@ -514,7 +504,7 @@ async function loadOverview() {
 
   const rulesEl = document.getElementById('rulesList');
   if (!d.transformers.length) {
-    rulesEl.innerHTML = '<div class="py-3 text-xs text-ink-3">No custom regex rules yet.</div>';
+    rulesEl.innerHTML = '<div class="py-3 text-xs text-ink-3">No rules of your own yet.</div>';
   } else {
     rulesEl.innerHTML = d.transformers.map(r => `
       <div class="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -527,7 +517,7 @@ async function loadOverview() {
         </div>
         ${isAdmin ? `
         <div class="flex items-center gap-2">
-          <input type="checkbox" class="accent-accent cursor-pointer" ${r.enabled ? 'checked' : ''} onchange="toggleRule(${r.id}, this.checked)">
+          <input type="checkbox" class="accent-accent cursor-pointer" aria-label="Use ${esc(r.name)}" ${r.enabled ? 'checked' : ''} onchange="toggleRule(${r.id}, this.checked)">
           <button onclick="deleteRule(${r.id})" class="btn-secondary text-[11px] text-red">Delete</button>
         </div>` : ''}
       </div>`).join('');
@@ -535,7 +525,7 @@ async function loadOverview() {
 
   const dlqEl = document.getElementById('dlqList');
   if (!d.dlq.length) {
-    dlqEl.innerHTML = '<div class="py-4 text-xs text-ink-3">Dead Letter Queue is empty. All deliveries are healthy.</div>';
+    dlqEl.innerHTML = '<div class="py-4 text-xs text-ink-3">Nothing waiting. Everything was sent.</div>';
   } else {
     dlqEl.innerHTML = d.dlq.map(item => `
       <div class="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -544,7 +534,7 @@ async function loadOverview() {
             <span class="px-2 py-0.5 rounded-full bg-red/15 text-red text-[10px] uppercase font-medium">${esc(item.client)}</span>
             <span class="font-semibold text-ink truncate">${esc(item.track)} &mdash; ${esc(item.artist)}</span>
           </div>
-          <div class="text-[11px] text-ink-2 truncate">${esc(item.error)} &middot; Attempts: ${item.attempts}</div>
+          <div class="text-[11px] text-ink-2 truncate">${esc(item.error)} &middot; Tried ${item.attempts} ${item.attempts === 1 ? 'time' : 'times'}</div>
         </div>
         ${isAdmin ? `
         <div class="flex items-center gap-2 shrink-0">
@@ -579,7 +569,7 @@ async function saveIntegrations() {
     body: JSON.stringify(payload),
   });
   const d = await res.json();
-  showToast(d.ok ? 'Connections saved and encrypted.' : (d.error || 'Save failed.'), !!d.ok);
+  showToast(d.ok ? 'Saved.' : (d.error || 'Save failed.'), !!d.ok);
   loadOverview();
 }
 
@@ -596,7 +586,7 @@ async function toggleClient(id, enabled) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, enabled }),
   });
-  showToast('Client routing updated.');
+  showToast('Saved.');
   loadOverview();
 }
 
@@ -631,7 +621,7 @@ async function savePresets() {
       tf_strip_feat: document.getElementById('tfFeat').checked,
     }),
   });
-  showToast('Transformer presets saved.');
+  showToast('Saved.');
 }
 
 const addForm = document.getElementById('addRuleForm');
@@ -653,7 +643,7 @@ if (addForm) {
       document.getElementById('ruleName').value = '';
       document.getElementById('rulePattern').value = '';
       document.getElementById('ruleReplace').value = '';
-      showToast('Transformer rule added.');
+      showToast('Rule added.');
       loadOverview();
     } else {
       showToast(d.error || 'Invalid rule.', false);
@@ -695,14 +685,14 @@ async function runTransformTest() {
 async function retryDlq(id) {
   const res = await fetch(`/api/pipeline/dlq/${id}/retry`, { method: 'POST' });
   const d = await res.json();
-  showToast(d.message || (d.ok ? 'Recovered.' : 'Retry failed.'), !!d.ok);
+  showToast(d.message || (d.ok ? 'Sent.' : 'That didn’t work.'), !!d.ok);
   loadOverview();
 }
 
 async function retryAllDlq() {
   const res = await fetch('/api/pipeline/dlq/retry-all', { method: 'POST' });
   const d = await res.json();
-  showToast(`Recovered ${d.recovered} item(s). ${d.remaining} remaining.`);
+  showToast(`${d.recovered} sent, ${d.remaining} still waiting.`);
   loadOverview();
 }
 
@@ -712,9 +702,9 @@ async function deleteDlq(id) {
 }
 
 async function clearDlq() {
-  if (!confirm('Clear all items in the Dead Letter Queue?')) return;
+  if (!await NH.ask({ title: 'Clear everything waiting?', text: 'These plays stay in your history but won’t be sent.', action: 'Clear', danger: true })) return;
   await fetch('/api/pipeline/dlq', { method: 'DELETE' });
-  showToast('Dead Letter Queue cleared.');
+  showToast('Cleared.');
   loadOverview();
 }
 
@@ -753,7 +743,7 @@ async function loadScrobbles() {
           <div class="text-ink truncate">${esc(it.track)} <span class="text-ink-3">— ${esc(it.artist)}</span></div>
           <div class="text-ink-3">${esc(when)} · ${esc(it.source)}</div>
         </div>
-        <div class="flex flex-wrap gap-1">${badges || '<span class="text-ink-3">local only</span>'}</div>
+        <div class="flex flex-wrap gap-1">${badges || '<span class="text-ink-3">Saved here only</span>'}</div>
       </div>`;
     }).join('');
   } catch (e) {}

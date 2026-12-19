@@ -287,7 +287,7 @@ async function act(id, what) {
   if (what === 'start') d = await call(id, 'start');
   if (what === 'discard') d = await json(`/api/import/${id}`, { method: 'DELETE' });
   if (what === 'undo') {
-    if (!confirm(`Remove the ${plural(j.added, 'play')} added by this import? Any edits you made to them go too. Everything else stays.`)) return;
+    if (!await NH.ask({ title: 'Undo this import?', text: `This removes the ${plural(j.added, 'play')} it added, along with any edits you made to them. Everything else stays.`, action: 'Undo Import', danger: true })) return;
     d = await call(id, 'undo');
     if (d.ok) toast(`Removed ${plural(d.removed, 'play')}`);
   }
@@ -349,7 +349,7 @@ if (isAdmin) {
       const found = await json('/api/import', { method: 'POST', body: { ...body, preview: true } });
       if (!found.ok) return problem(err, found.error || 'Couldn’t reach that account.');
       if (!found.plays) return problem(err, 'That account has no public listening history.');
-      if (!confirm(`Found ${plural(found.plays, 'play')}. Import them now? Plays you already have are skipped.`)) return;
+      if (!await NH.ask({ title: `${plural(found.plays, 'play')} found`, text: 'Plays you already have are skipped.', action: 'Import' })) return;
       const d = await json('/api/import', { method: 'POST', body });
       if (!d.ok) return problem(err, d.error);
       await refresh();

@@ -316,7 +316,7 @@ async function retryItem(id) { await fetch('/api/queue/' + id + '/retry', { meth
 async function removeItem(id) { await fetch('/api/queue/' + id, { method: 'DELETE' }); refreshMirror(); }
 
 async function mapTrack(item) {
-  const url = prompt(`Paste the Spotify link for “${item.track}” by ${item.artist}:`);
+  const url = await NH.ask({ title: 'Choose the right song', text: `${item.track} by ${item.artist}`, action: 'Save', input: { label: 'Spotify link', type: 'url', placeholder: 'https://open.spotify.com/track/…' } });
   if (!url) return;
   const j = await json('/api/override', { method: 'POST', body: { item_id: item.id, track: item.track, artist: item.artist, spotify_url: url.trim() } });
   toast(j.ok ? 'Matched. It will play on Spotify next time.' : (j.error || 'That link didn’t work.'), !!j.ok);

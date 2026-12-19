@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} — {{ app_name }}{% endblock %}
+{% macro body() %}
+<div class="min-h-[70vh] flex items-center justify-center px-5 text-center">
+  <div class="max-w-[420px]">
+    <img src="{{ url_for('static', filename='logo.svg') }}" alt="" aria-hidden="true" class="w-14 h-14 object-contain mx-auto mb-5">
+    <h1 class="large-title">{{ heading }}</h1>
+    <p class="subhead mt-2">{{ message }}</p>
+    <a href="/" class="btn-accent mt-7">{% if current_user %}Go to Listen Now{% else %}Go to Sign In{% endif %}</a>
+  </div>
+</div>
+{% endmacro %}
+{% block content %}{{ body() }}{% endblock %}
+{% block bare %}{{ body() }}{% endblock %}

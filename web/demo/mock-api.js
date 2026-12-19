@@ -45,8 +45,8 @@
         ]},
       ],
       playlists: [
-        { id: '37i9dQZF1EJdemo01', name: 'Kash + Alex Blend', description: 'Auto-synced daily Spotify Blend mirrored to Apple Music', cover_url: FALLBACK_ART, spotify_url: 'https://open.spotify.com/playlist/37i9dQZF1EJdemo01', apple_playlist_id: 'p.demo1', auto_sync: true, matched_count: 50, total_count: 50, last_synced: nowIso, error: '' },
-        { id: '37i9dQZF1DXdemo02', name: 'Late Night Drive', description: 'Mirrored from Spotify via batched ISRC matching', cover_url: FALLBACK_ART, spotify_url: 'https://open.spotify.com/playlist/37i9dQZF1DXdemo02', apple_playlist_id: 'p.demo2', auto_sync: true, matched_count: 35, total_count: 36, last_synced: nowIso, error: '' },
+        { id: '37i9dQZF1EJdemo01', name: 'Kash + Alex Blend', description: 'What you and Alex both play', cover_url: FALLBACK_ART, spotify_url: 'https://open.spotify.com/playlist/37i9dQZF1EJdemo01', apple_playlist_id: 'p.demo1', auto_sync: true, matched_count: 50, total_count: 50, last_synced: nowIso, error: '' },
+        { id: '37i9dQZF1DXdemo02', name: 'Late Night Drive', description: 'Songs for the road after dark', cover_url: FALLBACK_ART, spotify_url: 'https://open.spotify.com/playlist/37i9dQZF1DXdemo02', apple_playlist_id: 'p.demo2', auto_sync: true, matched_count: 35, total_count: 36, last_synced: nowIso, error: '' },
       ],
       clients: { spotify: true, lastfm: true, listenbrainz: true, maloja: true },
       presets: { tf_strip_video_tags: true, tf_strip_remaster: true, tf_strip_feat: false },
@@ -570,7 +570,7 @@
     if (p.startsWith('/api/blends/')) return jsonResp({ ok: true });
     if (p === '/api/playlists') {
       if (method === 'POST') {
-        state.playlists.unshift({ id: 'pl_' + Date.now(), name: 'Synced Spotify Playlist', description: 'Mirrored to Apple Music', cover_url: currentTrack().artwork, spotify_url: body.url || '', apple_playlist_id: 'p.new', auto_sync: true, matched_count: 25, total_count: 25, last_synced: new Date().toISOString(), error: '' });
+        state.playlists.unshift({ id: 'pl_' + Date.now(), name: 'New Playlist', description: 'Added from Spotify', cover_url: currentTrack().artwork, spotify_url: body.url || '', apple_playlist_id: 'p.new', auto_sync: true, matched_count: 25, total_count: 25, last_synced: new Date().toISOString(), error: '' });
         saveState(state);
         return jsonResp({ ok: true });
       }
@@ -581,11 +581,13 @@
     if (p === '/api/insights') {
       return jsonResp({
         plays: 648,
+        artists: 84,
+        tracks: 312,
         streak_days: 19,
         match_rate: 99,
         scrobbled_lastfm: 142,
         top_artists: state.tracks.slice(0, 6).map(t => ({ artist: t.artist, plays: t.plays })),
-        top_tracks: state.tracks.slice(0, 6).map(t => ({ track: t.track, artist: t.artist, plays: t.plays })),
+        top_tracks: state.tracks.slice(0, 6).map(t => ({ track: t.track, artist: t.artist, artwork: t.artwork, plays: t.plays })),
       });
     }
     if (p === '/api/logs') {
@@ -607,16 +609,16 @@
           { id: 'apple_music', name: 'Apple Music', mode: 'poll', configured: true, enabled: true, stat: { status: 'active', captured_count: 148, last_event: 'Chasing Cars — Snow Patrol' } },
           { id: 'plex', name: 'Plex', mode: 'poll + webhook', configured: true, enabled: true, stat: { status: 'active', captured_count: 62, last_event: 'The Less I Know The Better' } },
           { id: 'jellyfin', name: 'Jellyfin', mode: 'poll + webhook', configured: true, enabled: true, stat: { status: 'active', captured_count: 31, last_event: 'Weird Fishes / Arpeggi' } },
-          { id: 'subsonic', name: 'Navidrome / Subsonic', mode: 'poll', configured: true, enabled: true, stat: { status: 'active', captured_count: 44, last_event: 'Redbone — Childish Gambino' } },
-          { id: 'lastfm', name: 'Last.fm Inbound', mode: 'poll', configured: false, enabled: false, stat: {} },
-          { id: 'listenbrainz', name: 'ListenBrainz / Koito', mode: 'poll', configured: true, enabled: true, stat: { status: 'active', captured_count: 89, last_event: 'Connected' } },
-          { id: 'webscrobbler', name: 'WebScrobbler', mode: 'webhook', configured: true, enabled: true, stat: { status: 'active', captured_count: 19, last_event: 'Instant Crush — Daft Punk' } },
-          { id: 'webhook', name: 'iOS Shortcuts / API', mode: 'webhook', configured: true, enabled: true, stat: { status: 'active', captured_count: 12, last_event: 'Ready' } },
+          { id: 'subsonic', name: 'Navidrome', mode: 'poll', configured: true, enabled: true, stat: { status: 'active', captured_count: 44, last_event: 'Redbone — Childish Gambino' } },
+          { id: 'lastfm', name: 'Last.fm', mode: 'poll', configured: false, enabled: false, stat: {} },
+          { id: 'listenbrainz', name: 'ListenBrainz', mode: 'poll', configured: true, enabled: true, stat: { status: 'active', captured_count: 89, last_event: 'Connected' } },
+          { id: 'webscrobbler', name: 'Web Scrobbler', mode: 'webhook', configured: true, enabled: true, stat: { status: 'active', captured_count: 19, last_event: 'Instant Crush — Daft Punk' } },
+          { id: 'webhook', name: 'Shortcuts & Scripts', mode: 'webhook', configured: true, enabled: true, stat: { status: 'active', captured_count: 12, last_event: 'Ready' } },
         ],
         clients: [
-          { id: 'spotify', name: 'Spotify (Free & Blends)', configured: true, enabled: state.clients.spotify, stat: { status: 'active', detail: 'Streaming full track', delivered_count: 248, failed_count: 0 } },
-          { id: 'lastfm', name: 'Last.fm Scrobbler', configured: true, enabled: state.clients.lastfm, stat: state.clients.lastfm ? { status: 'active', detail: 'Scrobbled: Chasing Cars', delivered_count: 248, failed_count: 0 } : { status: 'idle', detail: 'Disabled', delivered_count: 248, failed_count: 0 } },
-          { id: 'listenbrainz', name: 'ListenBrainz / Koito', configured: true, enabled: state.clients.listenbrainz, stat: { status: 'active', detail: 'Scrobbled: Chasing Cars', delivered_count: 248, failed_count: 0 } },
+          { id: 'spotify', name: 'Spotify', configured: true, enabled: state.clients.spotify, stat: { status: 'active', detail: 'Streaming full track', delivered_count: 248, failed_count: 0 } },
+          { id: 'lastfm', name: 'Last.fm', configured: true, enabled: state.clients.lastfm, stat: state.clients.lastfm ? { status: 'active', detail: 'Scrobbled: Chasing Cars', delivered_count: 248, failed_count: 0 } : { status: 'idle', detail: 'Disabled', delivered_count: 248, failed_count: 0 } },
+          { id: 'listenbrainz', name: 'ListenBrainz', configured: true, enabled: state.clients.listenbrainz, stat: { status: 'active', detail: 'Scrobbled: Chasing Cars', delivered_count: 248, failed_count: 0 } },
           { id: 'maloja', name: 'Maloja', configured: true, enabled: state.clients.maloja, stat: { status: 'active', detail: 'Connected', delivered_count: 245, failed_count: state.dlq.length } },
         ],
         config: {
@@ -697,7 +699,7 @@
       const id = Number(p.split('/')[4]);
       state.dlq = state.dlq.filter(x => x.id !== id);
       saveState(state);
-      return jsonResp({ ok: true, message: 'Recovered from Dead Letter Queue.' });
+      return jsonResp({ ok: true, message: 'Sent.' });
     }
     if (p.startsWith('/api/pipeline/dlq') && method === 'DELETE') {
       if (p === '/api/pipeline/dlq') state.dlq = [];

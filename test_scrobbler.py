@@ -543,12 +543,44 @@ class FirstRunTests(ScrobblerTestBase):
         with patch.object(app, "DASHBOARD_PASS", ""):
             page = client.get("/login")
             self.assertIn(b"confirm", page.data)
-            bad = client.post("/login", data={"username": "me", "password": "longpassword1", "confirm": "nope"})
+            code = app._setup_code()
+            self.assertNotIn(code.encode(), page.data)
+            self.assertIn(code.encode(), client.get(f"/login?code={code}").data)
+            self.assertEqual(app._setup_code_path().stat().st_mode & 0o777, 0o600)
+            for wrong in ("", "AAAA-AAAA"):
+                res = client.post("/login", data={"username": "me", "password": "longpassword1", "confirm": "longpassword1", "setup_code": wrong})
+                self.assertEqual((res.status_code, storage.user_count()), (400, 0))
+            bad = client.post("/login", data={"username": "me", "password": "longpassword1", "confirm": "nope", "setup_code": code})
             self.assertEqual(bad.status_code, 400)
-            ok = client.post("/login", data={"username": "me", "password": "longpassword1", "confirm": "longpassword1"})
+            ok = client.post("/login", data={"username": "me", "password": "longpassword1", "confirm": "longpassword1", "setup_code": code.lower().replace("-", " ")})
             self.assertEqual(ok.status_code, 302)
             self.assertIn("/setup", ok.headers["Location"])
             self.assertEqual(storage.user_count(), 1)
+            self.assertFalse(app._setup_code_path().exists())
+
+    def test_setup_code_cannot_be_guessed_quickly(self):
+        client = app.app.test_client()
+        with patch.object(app, "DASHBOARD_PASS", ""):
+            for _ in range(5):
+                client.post("/login", data={"username": "me", "password": "longpassword1", "confirm": "longpassword1", "setup_code": "AAAA-AAAA"})
+            res = client.post("/login", data={"username": "me", "password": "longpassword1", "confirm": "longpassword1", "setup_code": app._setup_code()})
+        self.assertEqual((res.status_code, storage.user_count()), (429, 0))
+
+    def test_saved_lastfm_key_is_encrypted(self):
+        with storage.connect_db() as conn:
+            conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('lastfm_api_key', 'plain-key')")
+        storage.db_init()
+        with storage.connect_db() as conn:
+            stored = conn.execute("SELECT value FROM config WHERE key = 'lastfm_api_key'").fetchone()["value"]
+        self.assertTrue(stored.startswith("enc:v1:"))
+        self.assertEqual(storage.get_config("lastfm_api_key"), "plain-key")
+
+    def test_error_pages(self):
+        client = app.app.test_client()
+        page = client.get("/nope")
+        self.assertEqual(page.status_code, 404)
+        self.assertIn(b"Page Not Found", page.data)
+        self.assertEqual(client.get("/api/nope").json["ok"], False)
 
 
 class DiscordPayloadTests(unittest.TestCase):

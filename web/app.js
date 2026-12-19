@@ -58,6 +58,25 @@
 
   const toast = (msg, ok = true) => (window.nhToast ? window.nhToast(msg, ok) : alert(msg));
 
+  const ask = ({ title, text = '', action = 'OK', danger = false, input = null }) => new Promise((resolve) => {
+    const box = document.createElement('dialog');
+    box.className = 'ask';
+    box.setAttribute('aria-labelledby', 'ask-title');
+    box.innerHTML = `<form method="dialog" class="p-6 space-y-4">
+      <div><h2 id="ask-title" class="text-[19px] font-semibold">${esc(title)}</h2>${text ? `<p class="mt-1.5 text-[15px] text-ink-2 break-words">${esc(text)}</p>` : ''}</div>
+      ${input ? `<label class="block text-[13px] text-ink-2">${esc(input.label)}<input name="value" type="${input.type || 'text'}" ${input.minlength ? `minlength="${input.minlength}"` : ''} placeholder="${esc(input.placeholder || '')}" autocomplete="${input.autocomplete || 'off'}" required class="field mt-1"></label>` : ''}
+      <div class="flex justify-end gap-3"><button type="button" data-cancel class="btn-secondary">Cancel</button><button type="submit" class="${danger ? 'btn-danger' : 'btn-accent'}">${esc(action)}</button></div>
+    </form>`;
+    let answer = input ? null : false;
+    box.querySelector('[data-cancel]').addEventListener('click', () => box.close());
+    box.querySelector('form').addEventListener('submit', () => { answer = input ? box.querySelector('[name=value]').value : true; });
+    box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
+    box.addEventListener('close', () => { box.remove(); resolve(answer); });
+    document.body.appendChild(box);
+    box.showModal();
+    (box.querySelector('input') || box.querySelector(danger ? '[data-cancel]' : '[type=submit]')).focus();
+  });
+
   const artistArt = (item) => {
     if (item && item.image) return item.image;
     const q = new URLSearchParams({ name: (item && item.artist) || '' });
@@ -65,5 +84,5 @@
     return '/api/artist-image?' + q.toString();
   };
 
-  window.NH = { esc, sourceName, art, artistArt, clock, ago, number, json, toast };
+  window.NH = { esc, sourceName, art, artistArt, clock, ago, number, json, toast, ask };
 })();

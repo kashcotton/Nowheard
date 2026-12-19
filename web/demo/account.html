@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Account &amp; Security — Nowheard</title>
+  <title>Account — Nowheard</title>
   <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
@@ -85,57 +85,38 @@
         
 <div class="max-w-3xl space-y-6">
   <div>
-    <h1 class="large-title">Account &amp; Security</h1>
-    <p class="subhead mt-1">Manage your credentials, encryption status, and user access.</p>
+    <h1 class="large-title">Account</h1>
+    <p class="subhead mt-1">Your sign-in details and who else can use this server.</p>
   </div>
-
-  <section class="panel p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-    <div>
-      <p class="text-ink-3">Secrets at rest</p>
-      <p class="text-green font-semibold mt-0.5">AES-256-GCM</p>
-    </div>
-    <div>
-      <p class="text-ink-3">Password KDF</p>
-      <p class="text-green font-semibold mt-0.5">scrypt (salted)</p>
-    </div>
-    <div>
-      <p class="text-ink-3">Brute-force guard</p>
-      <p class="text-green font-semibold mt-0.5">5 tries / 15m</p>
-    </div>
-    <div>
-      <p class="text-ink-3">Session &amp; CSRF</p>
-      <p class="text-green font-semibold mt-0.5">HttpOnly + Strict</p>
-    </div>
-  </section>
 
   <section class="panel p-6 space-y-4">
     <div class="flex items-center justify-between gap-2">
-      <h2 class="text-[15px] font-semibold">My Credentials</h2>
+      <h2 class="text-[15px] font-semibold">Your Sign-In</h2>
       <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-fill-2 text-ink uppercase">admin</span>
     </div>
     <form id="profile-form" class="space-y-4">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Username</label>
-          <input type="text" name="username" value="demo" required minlength="2" maxlength="48" class="field">
+          <label for="field-username" class="block text-xs font-medium text-ink-2 mb-1.5">Username</label>
+          <input id="field-username" type="text" name="username" value="demo" required minlength="2" maxlength="48" class="field">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Current Password (Required)</label>
-          <input type="password" name="current_password" required autocomplete="current-password" class="field">
+          <label for="field-current-password" class="block text-xs font-medium text-ink-2 mb-1.5">Current password</label>
+          <input id="field-current-password" type="password" name="current_password" required autocomplete="current-password" class="field">
         </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">New Password (Optional, min 8 chars)</label>
-          <input type="password" name="new_password" minlength="8" autocomplete="new-password" placeholder="Leave blank to keep current password" class="field">
+          <label for="field-new-password" class="block text-xs font-medium text-ink-2 mb-1.5">New password (optional)</label>
+          <input id="field-new-password" type="password" name="new_password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" class="field">
         </div>
         <div>
-          <label class="block text-xs font-medium text-ink-2 mb-1.5">Confirm New Password</label>
-          <input type="password" name="confirm_password" minlength="8" autocomplete="new-password" placeholder="Repeat new password" class="field">
+          <label for="field-confirm-password" class="block text-xs font-medium text-ink-2 mb-1.5">Repeat new password</label>
+          <input id="field-confirm-password" type="password" name="confirm_password" minlength="8" autocomplete="new-password" placeholder="Same again" class="field">
         </div>
       </div>
       <div class="flex items-center gap-4">
-        <button type="submit" id="profile-btn" class="btn-primary">Update Credentials</button>
+        <button type="submit" id="profile-btn" class="btn-primary">Save Changes</button>
         <span id="profile-msg" class="text-xs font-medium"></span>
       </div>
     </form>
@@ -144,32 +125,32 @@
   
   <section class="panel p-6 space-y-5">
     <div>
-      <h2 class="text-[15px] font-semibold">User Management</h2>
-      <p class="text-xs text-ink-2 mt-0.5">Add additional users or admins. Standard users can browse Library, Blends, Insights, and Dashboard without changing server keys.</p>
+      <h2 class="text-[15px] font-semibold">People</h2>
+      <p class="text-xs text-ink-2 mt-0.5">Give someone else access. Users can look around and export. Only admins can import or change settings.</p>
     </div>
 
     <form id="create-user-form" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">Username</label>
-        <input type="text" name="username" required minlength="2" maxlength="48" placeholder="alex" class="field text-xs">
+        <label for="person-username" class="block text-xs font-medium text-ink-2 mb-1.5">Username</label>
+        <input id="person-username" type="text" name="username" required minlength="2" maxlength="48" placeholder="alex" class="field text-xs">
       </div>
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">Password (8+ chars)</label>
-        <input type="password" name="password" required minlength="8" placeholder="••••••••" class="field text-xs">
+        <label for="person-password" class="block text-xs font-medium text-ink-2 mb-1.5">Password</label>
+        <input id="person-password" type="password" name="password" required minlength="8" placeholder="At least 8 characters" class="field text-xs">
       </div>
       <div>
-        <label class="block text-xs font-medium text-ink-2 mb-1.5">Role</label>
-        <select name="role" class="field text-xs">
+        <label for="person-role" class="block text-xs font-medium text-ink-2 mb-1.5">Role</label>
+        <select id="person-role" name="role" class="field text-xs">
           <option value="user">User</option>
           <option value="admin">Admin</option>
         </select>
       </div>
-      <button type="submit" id="create-user-btn" class="btn-accent !py-2.5">Add User</button>
+      <button type="submit" id="create-user-btn" class="btn-accent !py-2.5">Add Person</button>
     </form>
     <p id="users-msg" class="text-xs font-medium hidden"></p>
 
     <div id="users-list" class="divide-y divide-sep/[0.06] border-t border-sep/[0.08]">
-      <div class="py-6 text-center text-xs text-ink-2">Loading users...</div>
+      <div class="py-6 text-center text-xs text-ink-2">Loading…</div>
     </div>
   </section>
   
@@ -187,7 +168,7 @@ $('profile-form').addEventListener('submit', async e => {
   const msg = $('profile-msg');
   const fd = Object.fromEntries(new FormData($('profile-form')));
   if (fd.new_password && fd.new_password !== fd.confirm_password) {
-    msg.textContent = 'New passwords do not match.';
+    msg.textContent = 'The new passwords don’t match.';
     msg.className = 'text-xs font-medium text-red';
     return;
   }
@@ -201,7 +182,7 @@ $('profile-form').addEventListener('submit', async e => {
     }),
   });
   const j = await r.json();
-  msg.textContent = j.ok ? 'Credentials updated.' : (j.error || 'Update failed.');
+  msg.textContent = j.ok ? 'Saved.' : (j.error || 'Update failed.');
   msg.className = 'text-xs font-medium ' + (j.ok ? 'text-green' : 'text-red');
   if (j.ok) {
     $('profile-form').current_password.value = '';
@@ -227,7 +208,7 @@ async function loadUsers() {
       <div class="flex items-center gap-2">
         <button type="button" onclick="toggleRole(${u.id}, '${u.role === 'admin' ? 'user' : 'admin'}')" class="btn-secondary !py-1 !px-3 !text-xs">${u.role === 'admin' ? 'Make User' : 'Make Admin'}</button>
         <button type="button" onclick="resetPw(${u.id}, '${escapeHtml(u.username).replace(/'/g, "\\'")}')" class="btn-secondary !py-1 !px-3 !text-xs">Reset Password</button>
-        <button type="button" onclick="removeUser(${u.id}, '${escapeHtml(u.username).replace(/'/g, "\\'")}')" class="btn-secondary !py-1 !px-3 !text-xs text-red">Delete</button>
+        <button type="button" onclick="removeUser(${u.id}, '${escapeHtml(u.username).replace(/'/g, "\\'")}')" class="btn-secondary !py-1 !px-3 !text-xs text-red">Remove</button>
       </div>
     </div>
   `).join('');
@@ -245,7 +226,7 @@ if (createForm) {
       body: JSON.stringify(fd),
     });
     const j = await r.json();
-    msg.textContent = j.ok ? ('Created user ' + j.user.username) : (j.error || 'Could not create user.');
+    msg.textContent = j.ok ? (j.user.username + ' can now sign in.') : (j.error || 'Couldn’t add that person.');
     msg.className = 'text-xs font-medium ' + (j.ok ? 'text-green' : 'text-red');
     if (j.ok) {
       createForm.reset();
@@ -262,12 +243,12 @@ async function toggleRole(id, nextRole) {
     body: JSON.stringify({ role: nextRole }),
   });
   const j = await r.json();
-  if (!j.ok) alert(j.error || 'Failed to update role.');
+  if (!j.ok) NH.toast(j.error || 'Couldn’t change that role.', false);
   loadUsers();
 }
 
 async function resetPw(id, name) {
-  const pw = prompt('Enter new password (min 8 chars) for ' + name + ':');
+  const pw = await NH.ask({ title: 'Reset password', text: name, action: 'Save', input: { label: 'New password', type: 'password', minlength: 8, placeholder: 'At least 8 characters', autocomplete: 'new-password' } });
   if (!pw) return;
   const r = await fetch('/api/users/' + id + '/password', {
     method: 'POST',
@@ -275,14 +256,14 @@ async function resetPw(id, name) {
     body: JSON.stringify({ password: pw }),
   });
   const j = await r.json();
-  alert(j.ok ? ('Password updated for ' + name + '.') : (j.error || 'Failed.'));
+  NH.toast(j.ok ? 'Password changed for ' + name : (j.error || 'Couldn’t change the password.'), !!j.ok);
 }
 
 async function removeUser(id, name) {
-  if (!confirm('Delete user ' + name + '?')) return;
+  if (!await NH.ask({ title: 'Remove ' + name + '?', text: 'They won’t be able to sign in any more.', action: 'Remove', danger: true })) return;
   const r = await fetch('/api/users/' + id, { method: 'DELETE' });
   const j = await r.json();
-  if (!j.ok) alert(j.error || 'Failed to delete user.');
+  if (!j.ok) NH.toast(j.error || 'Couldn’t remove that person.', false);
   loadUsers();
 }
 </script>

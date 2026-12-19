@@ -2,6 +2,32 @@
 
 Nowheard runs natively on both `linux/amd64` and `linux/arm64` (including Raspberry Pi 5, Linux VPS, and NAS) with official Google Chrome, Widevine DRM, and uBlock Origin Lite bundled inside the container image.
 
+## Quick install
+
+```sh
+curl -fsSL https://nowheard.pages.dev/install.sh | sh
+```
+
+Works on Linux, Raspberry Pi (64-bit), and Mac. You need [Docker](https://docs.docker.com/get-started/get-docker/) and about 5 GB of free space. When it finishes, open the link it shows and create your account. The link includes a one-time setup code, so nobody else can claim your server first.
+
+| To | Run |
+| :--- | :--- |
+| **Update** | The same command again |
+| **Choose a port** | `curl -fsSL https://nowheard.pages.dev/install.sh \| sh -s -- --port 8080` |
+| **Uninstall, keep history** | `curl -fsSL https://nowheard.pages.dev/install.sh \| sh -s -- --uninstall` |
+| **Uninstall, delete everything** | `curl -fsSL https://nowheard.pages.dev/install.sh \| sh -s -- --uninstall --delete-data` |
+
+- If port 5000 is taken, it uses the next free one.
+- Before an update, your data is copied to `backups/` in the `nowheard_data` volume. If the new version doesn't start, the old one comes back with your data as it was. The last three copies are kept.
+- If you already run Nowheard through Docker Compose, Portainer, or Coolify, the command stops without changing anything. Keep updating it there. To switch, download a backup in **Settings**, remove the old install, run the command, and restore the backup.
+- On a Mac, plays are only captured while the Mac is awake and Docker is running.
+
+You can [read the script](https://github.com/kashcotton/Nowheard/blob/main/web/install.sh) before running it.
+
+## Setup code
+
+A new install asks for a setup code before anyone can create the first account. The quick installer puts it in the link. Otherwise, run `docker logs nowheard` or look at `data/.setup-code`. It stops working once your account exists. You won't be asked for one if you set `DASHBOARD_PASSWORD`, which Coolify does for you.
+
 ## Docker Compose
 
 ```sh
@@ -10,13 +36,13 @@ cd Nowheard
 cp .env.example .env
 ```
 
-Edit `.env` to set `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD`, `FLASK_SECRET_KEY`, and optionally `AIRSCROBBLE_ENCRYPTION_KEY`, then start:
+Nothing in `.env` has to change. Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` only if you prefer a fixed admin login. Then start:
 
 ```sh
 docker compose up -d --build
 ```
 
-Open `http://<your-server-ip>:5000` and sign in.
+Open `http://<your-server-ip>:5000` and enter the [setup code](#setup-code) to create your account, or sign in if you set a password.
 
 ## Coolify
 

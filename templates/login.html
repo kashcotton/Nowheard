@@ -24,7 +24,7 @@
       <div class="list">
         <label class="row">
           <span class="w-24 shrink-0 text-[15px]">Username</span>
-          <input id="username" type="text" name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="{% if first_run %}Choose a username{% else %}Required{% endif %}">
+          <input id="username" type="text" name="username" value="{{ username or '' }}" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="{% if first_run %}Choose a username{% else %}Required{% endif %}">
         </label>
         <label class="row">
           <span class="w-24 shrink-0 text-[15px]">Password</span>
@@ -35,8 +35,15 @@
           <span class="w-24 shrink-0 text-[15px]">Confirm</span>
           <input id="confirm" type="password" name="confirm" required minlength="8" autocomplete="new-password" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="Repeat password">
         </label>
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Setup code</span>
+          <input id="setup-code" type="text" name="setup_code" value="{{ setup_code }}" required autocomplete="off" autocapitalize="characters" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] font-mono placeholder:text-ink-3" placeholder="XXXX-XXXX">
+        </label>
         {% endif %}
       </div>
+      {% if first_run and not setup_code %}
+      <p class="group-footer">The setup code proves this server is yours. The installer shows it, or run <code class="font-mono text-ink">docker logs nowheard</code> to see it.</p>
+      {% endif %}
       <button type="submit" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">{% if first_run %}Create Account{% else %}Sign In{% endif %}</button>
     </form>
   </div>

@@ -17,7 +17,7 @@ import requests
 import matching
 import storage
 
-log = logging.getLogger("airscrobble.spotify")
+log = logging.getLogger("nowheard.spotify")
 
 BROWSER_DATA_DIR = Path("browser_data")
 EXTENSIONS_DIR = Path("/app/extensions")
@@ -1315,7 +1315,7 @@ class SpotifyPlayer:
         )
         if scraped:
             return scraped
-        raise RuntimeError(f"Could not load Spotify {kind}. Make sure Spotify is active in AirScrobble and try again.")
+        raise RuntimeError(f"Could not load Spotify {kind}. Make sure Spotify is connected in Nowheard and try again.")
 
     def fetch_playlist_snapshot(self, playlist_id: str) -> dict[str, str]:
         token = self.get_search_token()
@@ -1348,7 +1348,7 @@ class SpotifyPlayer:
                 "snapshot_id": fallback["snapshot_id"],
                 "cover_url": fallback["cover_url"],
             }
-        raise RuntimeError("Could not read Spotify playlist. Make sure Spotify is active in AirScrobble.")
+        raise RuntimeError("Could not read Spotify playlist. Make sure Spotify is connected in Nowheard.")
 
     def fetch_playlist(self, playlist_id: str) -> dict[str, Any]:
         token = self.get_search_token()
@@ -1423,7 +1423,7 @@ class SpotifyPlayer:
         fallback = self._fetch_playlist_via_embed(playlist_id) or self._fetch_playlist_via_browser(playlist_id)
         if fallback:
             return fallback
-        raise RuntimeError("Could not load Spotify playlist. Make sure Spotify is active in AirScrobble and try again.")
+        raise RuntimeError("Could not load Spotify playlist. Make sure Spotify is connected in Nowheard and try again.")
 
     def fetch_liked_tracks(self, max_pages: int = 10) -> list[dict[str, str]]:
         token = self._access_token
