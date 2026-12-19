@@ -1,6 +1,6 @@
 # Nowheard
 
-> Keep Spotify's social features without using Spotify. Self-hosted open-source music bridge and multi-scrobble hub for people who listen on Apple Music, Plex, Jellyfin, Navidrome / Subsonic, WebScrobbler, ListenBrainz / Koito, or Last.fm — but still want Spotify Blends, Discord, Instagram, and Tunesimo because everyone and everything uses Spotify. No Spotify Premium and no 24/7 Mac required.
+> Keep Spotify's social features without using Spotify. Self-hosted open-source music bridge and multi-scrobble hub for people who listen on Apple Music, YouTube Music, Plex, Jellyfin, Navidrome / Subsonic, WebScrobbler, ListenBrainz / Koito, or Last.fm — but still want Spotify Blends, Discord, Instagram, and Tunesimo because everyone and everything uses Spotify. No Spotify Premium and no 24/7 Mac required.
 
 ## Overview
 
@@ -8,11 +8,12 @@ Nowheard runs in a low-RAM Docker container (`linux/amd64` and `linux/arm64`, ~4
 
 ## Key Capabilities
 
-- **Multi-Scrobble Pipeline (`/pipeline`):** Polls or receives webhooks from **Apple Music**, **Plex** (`/api/webhook/plex`), **Jellyfin** (`/api/webhook/jellyfin`), **Navidrome / Subsonic**, **WebScrobbler** (`/api/webhook/webscrobbler`), **ListenBrainz / Koito**, **Last.fm**, and **iOS Shortcuts** (`/api/scrobble`), and fans out simultaneously to **Spotify**, **Last.fm**, **ListenBrainz / Koito**, and **Maloja** with automatic loop protection.
+- **Multi-Scrobble Pipeline (`/pipeline`):** Polls or receives webhooks from **Apple Music**, **YouTube Music** (account history, any device, brand accounts supported), **Plex** (`/api/webhook/plex`), **Jellyfin** (`/api/webhook/jellyfin`), **Navidrome / Subsonic**, **WebScrobbler** (`/api/webhook/webscrobbler`), **ListenBrainz / Koito**, **Last.fm**, and **iOS Shortcuts** (`/api/scrobble`), and fans out simultaneously to **Spotify**, **Last.fm**, **ListenBrainz / Koito**, and **Maloja** with automatic loop protection.
 - **Metadata Transformers & Dead Letter Queue:** Built-in cleaners (YouTube/video tags, Remaster/Deluxe tags, featuring credits) plus custom SQLite regex rules with a live test playground. Failed scrobble deliveries are stored in the Dead Letter Queue and retried automatically with exponential backoff.
 - **Spotify Free Playback (No Premium Required):** Runs native Google Chrome with Widevine DRM (`amd64` and `arm64`) and uBlock Origin Lite (MV3) routed to a silent PulseAudio null-sink, keeping **Spotify Blends**, **Discord**, **Instagram**, and **Tunesimo** updated live.
 - **ISRC-First Matching & Overrides:** Persistent SQLite match cache → exact Spotify ISRC lookup → scored fallback, plus 1-click custom Spotify URL overrides for unreleased or alternate-titled tracks.
 - **Unified Music Library (`/library`) & Playlist Sync (`/blends`):** Centralize saved tracks across Apple Music, Spotify, YouTube Music, and SoundCloud, and auto-mirror Spotify playlists & Blends into Apple Music every 30 minutes.
+- **Transfer (`/transfer`):** Moves playlists and liked songs between Spotify, Apple Music, YouTube Music, and TIDAL, and imports from SoundCloud, public Deezer links, and files. Every match can be reviewed, replaced, or skipped before anything is added, with optional ongoing sync.
 - **Security & Multi-User (`/account`):** AES-256-GCM at-rest encryption for all stored tokens and keys (`AIRSCROBBLE_ENCRYPTION_KEY` or `0600` master key), salted `scrypt` password hashing, admin/user role-based access control, brute-force IP rate limiting, CSRF protection, and strict HTTP security headers.
 - **One-Click Apple Music Authorization:** Uses official Apple MusicKit JS via `https://nowheard.pages.dev/connect` so self-hosters do not need an Apple Developer account.
 

@@ -69,6 +69,8 @@
         <a href="#discord" class="toc-link">Discord Rich Presence</a>
         <a href="#badge-api" class="toc-link">Live Badge &amp; REST API</a>
         <a href="#library" class="toc-link">Unified Library &amp; Playlists</a>
+        <a href="#youtube-music" class="toc-link">Connect YouTube Music</a>
+        <a href="#transfer" class="toc-link">Transfer Playlists</a>
         <a href="#lastfm-export" class="toc-link">Export Last.fm</a>
         <a href="#env-ref" class="toc-link">Environment Variables</a>
         <a href="#security" class="toc-link">Security, RBAC &amp; RAM</a>
@@ -199,6 +201,12 @@ docker compose up -d --build</pre>
             <h3 class="font-semibold text-ink">Apple Music (Cloud History)</h3>
             <p class="text-xs text-ink-2 leading-relaxed">
               Polls <code class="text-ink">GET /v1/me/recent/played/tracks</code> across iPhone, iPad, HomePod, Apple TV, Mac, Android, and Web. Every newly detected play receives a unique event key so going back or replaying a track always triggers immediately. Supports 1-click <a href="/connect" class="text-ink underline">Auth Portal</a>, own Apple Developer <code class="text-ink">.p8</code> MusicKit key, or web cookie fallback.
+            </p>
+          </div>
+          <div class="surface-subtle p-4 space-y-2">
+            <h3 class="font-semibold text-ink">YouTube Music (Any Device)</h3>
+            <p class="text-xs text-ink-2 leading-relaxed">
+              Reads your YouTube Music history every few seconds while you listen, so plays on iPhone, Android, TVs, and speakers count. Works out when each song started, leaves out skipped songs, catches up after downtime, and supports brand accounts. <a href="#youtube-music" class="text-ink underline">How to connect it</a>.
             </p>
           </div>
           <div class="surface-subtle p-4 space-y-2">
@@ -406,6 +414,68 @@ environment:
         <p class="text-xs text-ink-2 leading-relaxed">
           <strong class="text-ink">Moving your history (<code class="text-ink">/move</code>):</strong> Import from Last.fm, Spotify, ListenBrainz, another Nowheard server, or any CSV. You see a preview before anything is added, duplicates are skipped, and any import can be undone. Export every scrobble as CSV, JSON, or ListenBrainz format.
         </p>
+      </section>
+
+      <section id="youtube-music" class="wiki-section surface p-6 sm:p-8 space-y-5">
+        <h2 class="large-title">Connect YouTube Music</h2>
+        <p class="text-sm text-ink-2 leading-relaxed">One sign-in covers scrobbling and Transfer. You need a computer for this part, and watch history has to be on in your Google account.</p>
+        <ol class="list-decimal pl-5 space-y-1.5 text-sm text-ink-2 leading-relaxed">
+          <li>Open <a href="https://music.youtube.com" target="_blank" rel="noopener" class="text-accent hover:underline">music.youtube.com</a> in Chrome or Edge and sign in. If you use a brand account or a second channel, click your picture, choose <strong class="text-ink">Switch account</strong>, and pick it first.</li>
+          <li>Press F12 (on a Mac, Option+Command+I) and choose the <strong class="text-ink">Network</strong> tab.</li>
+          <li>Click <strong class="text-ink">Library</strong> in YouTube Music, then type <strong class="text-ink">browse</strong> in the Network tab's filter box.</li>
+          <li>Right-click a <strong class="text-ink">browse</strong> line, choose <strong class="text-ink">Copy</strong>, then <strong class="text-ink">Copy as cURL</strong>.</li>
+          <li>In Nowheard, open <strong class="text-ink">Setup Guide</strong>, choose <strong class="text-ink">YouTube Music</strong>, paste, and press <strong class="text-ink">Save &amp; Test</strong>. Check that it shows the right account.</li>
+        </ol>
+        <ul class="list-disc pl-5 space-y-1.5 text-sm text-ink-2 leading-relaxed">
+          <li>What you copied works like your password. Only paste it into your own Nowheard, where it is stored encrypted.</li>
+          <li>Songs you skipped are left out, and nothing you played before connecting is scrobbled.</li>
+          <li>A song on repeat counts once, because YouTube only lists it once.</li>
+          <li>This connection is unofficial. If it stops working, sign in again the same way.</li>
+        </ul>
+      </section>
+
+      <section id="transfer" class="wiki-section surface p-6 sm:p-8 space-y-5">
+        <h2 class="large-title">Transfer Playlists</h2>
+        <p class="text-sm text-ink-2 leading-relaxed">Open <strong class="text-ink">Transfer</strong>, choose where your music is and where it should go, then pick your playlists. Nothing is added until you press <strong class="text-ink">Add</strong>, and nothing is ever removed from where it came from.</p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <div class="surface-subtle p-4 space-y-2">
+            <h3 class="font-semibold text-ink">Spotify and Apple Music</h3>
+            <p class="text-xs text-ink-2 leading-relaxed">
+              Work both ways with the connections you already use for scrobbling. Public Spotify links also work without signing in.
+            </p>
+          </div>
+          <div class="surface-subtle p-4 space-y-2">
+            <h3 class="font-semibold text-ink">YouTube Music</h3>
+            <p class="text-xs text-ink-2 leading-relaxed">
+              Works both ways. <a href="#youtube-music" class="text-accent hover:underline">Connect it</a> once, or paste a public playlist link to copy from it.
+            </p>
+          </div>
+          <div class="surface-subtle p-4 space-y-2">
+            <h3 class="font-semibold text-ink">TIDAL</h3>
+            <p class="text-xs text-ink-2 leading-relaxed">
+              Works both ways. Make a free app on <a href="https://developer.tidal.com/dashboard" target="_blank" rel="noopener" class="text-accent hover:underline">TIDAL&#39;s developer page</a> and paste its Client ID. Transfer shows the address and permissions to enter.
+            </p>
+          </div>
+          <div class="surface-subtle p-4 space-y-2">
+            <h3 class="font-semibold text-ink">SoundCloud</h3>
+            <p class="text-xs text-ink-2 leading-relaxed">
+              Copy from it only. Paste a playlist link. For your Likes, open your Likes page on a computer, scroll to the end, copy everything, and paste it into Nowheard.
+            </p>
+          </div>
+          <div class="surface-subtle p-4 space-y-2">
+            <h3 class="font-semibold text-ink">Deezer</h3>
+            <p class="text-xs text-ink-2 leading-relaxed">
+              Copy from it only, using links to public playlists and albums.
+            </p>
+          </div>
+          <div class="surface-subtle p-4 space-y-2">
+            <h3 class="font-semibold text-ink">Files</h3>
+            <p class="text-xs text-ink-2 leading-relaxed">
+              CSV, text, and M3U in, CSV out. Exports from other transfer apps work too.
+            </p>
+          </div>
+        </div>
+        <p class="text-sm text-ink-2 leading-relaxed">Songs that need a decision are under <strong class="text-ink">Needs a Look</strong> and <strong class="text-ink">Not Found</strong>. Pick a similar song, search for another, or skip it. When a transfer is done, turn on <strong class="text-ink">Keep in Sync</strong> to add new songs every few hours. SoundCloud and files can't be kept in sync.</p>
       </section>
 
       <section id="lastfm-export" class="wiki-section surface p-6 sm:p-8 space-y-5">
