@@ -56,6 +56,7 @@ Nowheard solves this cleanly: it runs headless on any `amd64` or `arm64` Docker 
 | **Full-Song & Fast Modes** | Streams full tracks by default so **Discord ("Listening to Spotify")**, **Instagram**, **Tunesimo**, and **Spotify Blends** stay live; transitions cleanly when you switch songs after clearing the 30-second stream threshold. |
 | **Built-in Ad Blocking** | Bundles **uBlock Origin Lite (MV3)** in the container image alongside Spotify network-level route blocking and an automatic ad-wait fallback. |
 | **Headless Apple Music** | Polls Apple Music cloud history (`GET /v1/me/recent/played/tracks`) across iPhone, iPad, HomePod, Apple TV, Mac, Android, and Web — no Mac required. |
+| **YouTube Music, Any Device** | Reads your YouTube Music history every few seconds while you listen, so plays on iPhone, Android, TVs, and speakers count too. Works out when each song started, leaves out songs you skipped, catches up after downtime, and doesn't count a play twice if Web Scrobbler or Pano Scrobbler also sends it. Unofficial, so you may need to sign in again now and then. A song on repeat counts once. |
 | **Apple Music → Last.fm Scrobbler** | Optional built-in Last.fm API 2.0 scrobbler with 1-click OAuth and three layers of anti-duplicate & anti-loop protection (local dedupe log, 15-minute poll suppression, and live check against your recent Last.fm history before scrobbling). |
 | **One-Click MusicKit Auth** | Authorize via official Apple MusicKit JS at [nowheard.pages.dev](https://nowheard.pages.dev/connect) with zero Apple Developer account required, or bring your own `.p8` MusicKit key. |
 | **Works With Any Last.fm Source** | Not limited to Apple Music — any platform or player that scrobbles to Last.fm (YouTube Music, Tidal, Qobuz, SoundCloud, Plex / Plexamp, Jellyfin, Navidrome, Deezer, Bandcamp, Amazon Music, and more) syncs automatically with live Now Playing and recent-scrobble catch-up, plus `POST /api/scrobble` for iOS Shortcuts and scripts. |
@@ -195,6 +196,16 @@ If you listen on **YouTube Music, Tidal, Qobuz, SoundCloud, Plex / Plexamp, Jell
 
 1. If you have a Last.fm Pro API key, set **Listening Source** to **Last.fm** (or **All Enabled**), enter your **Last.fm Pro API Key** and **Username**, click **Save Settings**, and run **Test Last.fm**.
 2. **Scrobbling Apple Music plays to Last.fm (zero dual scrobbles):** Enter your Last.fm **API Key** and **Shared Secret**, save, then click **Connect Last.fm Scrobbler**. Built-in duplicate and loop protection checks both Nowheard's local scrobble log and your last 5 tracks on Last.fm before scrobbling, so external scrobblers never create duplicates and outbound scrobbles never loop back into your Spotify queue.
+
+### YouTube Music
+
+1. In the **Setup Guide**, choose **YouTube Music**.
+2. Follow the steps to copy your sign-in from a computer browser, then press **Save & Test**. Nowheard shows the last song you played if it worked.
+3. Turn it on or off any time under **Connections**. If you already connected YouTube Music for Transfer, you only need the switch.
+
+**Brand accounts** and second channels work too. Switch to that account in YouTube Music (your picture, then **Switch account**) before you copy the sign-in. Nowheard shows which account it connected to. To change accounts later, switch and paste again.
+
+Watch history has to be on in your Google account, because that's what Nowheard reads. Nothing you played before connecting is scrobbled. The sign-in is encrypted on your server.
 
 ### 4. Multi-Scrobble Pipeline (Plex, Jellyfin, Navidrome, WebScrobbler & Maloja)
 

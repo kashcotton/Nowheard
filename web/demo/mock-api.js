@@ -698,9 +698,11 @@
     if (p === '/api/test-spotify') return jsonResp({ ok: true, account: 'demo_spotify', product: 'free' });
     if (p === '/api/test-listenbrainz') return jsonResp({ ok: true, latest: 'Chasing Cars — Snow Patrol' });
     if (p === '/api/test-lastfm') return jsonResp({ ok: true, latest: 'Connected (Demo)' });
+    if (p.startsWith('/api/ytmusic/')) return jsonResp({ ok: false, error: 'Connecting accounts is turned off in the demo.' }, 400);
     if (p === '/api/pipeline/overview') {
       return jsonResp({
         sources: [
+          { id: 'ytmusic', name: 'YouTube Music', mode: 'poll', configured: true, enabled: true, note: '', stat: { status: 'active', captured_count: 37, last_event: 'Snooze — SZA' } },
           { id: 'apple_music', name: 'Apple Music', mode: 'poll', configured: true, enabled: true, stat: { status: 'active', captured_count: 148, last_event: 'Chasing Cars — Snow Patrol' } },
           { id: 'plex', name: 'Plex', mode: 'poll + webhook', configured: true, enabled: true, stat: { status: 'active', captured_count: 62, last_event: 'The Less I Know The Better' } },
           { id: 'jellyfin', name: 'Jellyfin', mode: 'poll + webhook', configured: true, enabled: true, stat: { status: 'active', captured_count: 31, last_event: 'Weird Fishes / Arpeggi' } },

@@ -199,11 +199,12 @@ const { esc, json, toast } = NH;
 const STEPS = ['listen', 'connect', 'send', 'discord', 'done'];
 const SOURCES = [
   { id: 'apple_music', name: 'Apple Music', desc: 'iPhone, Mac, HomePod, any device', color: '#FA2D48', letter: '' },
+  { id: 'ytmusic', name: 'YouTube Music', desc: 'Phone, TV, speakers, any device', color: '#FF0033', letter: 'YT' },
   { id: 'plex', name: 'Plex & Plexamp', desc: 'Your Plex server', color: '#E5A00D', letter: 'P' },
   { id: 'jellyfin', name: 'Jellyfin', desc: 'Your Jellyfin server', color: '#7B5FE0', letter: 'J' },
   { id: 'subsonic', name: 'Navidrome', desc: 'Or any Subsonic server', color: '#0084FF', letter: 'N' },
   { id: 'apps', name: 'Other Apps', desc: 'Pano Scrobbler, Finale, Marvis, foobar2000…', color: '#636366', letter: '♪' },
-  { id: 'browser', name: 'Web Browser', desc: 'YouTube Music, SoundCloud, Tidal, Deezer…', color: '#30B0C7', letter: 'W' },
+  { id: 'browser', name: 'Web Browser', desc: 'SoundCloud, TIDAL, Deezer, Spotify…', color: '#30B0C7', letter: 'W' },
   { id: 'lastfm', name: 'Last.fm', desc: 'Needs Last.fm Pro. ListenBrainz is free.', color: '#D51007', letter: 'fm' },
   { id: 'listenbrainz', name: 'ListenBrainz', desc: 'Copy what you already send there. Free.', color: '#353070', letter: 'LB' },
 ];
@@ -279,6 +280,18 @@ function connectCard(s) {
       + field('subsonic_user', 'Username', { value: v.subsonic_user })
       + field('subsonic_password', 'Password', { type: 'password', placeholder: ok ? 'Saved' : '' })
       + testBtn('subsonic');
+  } else if (s.id === 'ytmusic') {
+    body = `<div class="row text-[14px] text-ink-2"><div class="space-y-3 w-full">
+        <p>YouTube Music has no sign-in for other apps, so you copy yours from a computer browser. Watch history has to be on in your Google account.</p>
+        <ol class="pl-5 list-decimal space-y-1.5">
+          <li>Open <a class="text-accent" href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com</a> in Chrome or Edge and sign in. If you use a brand account or a second channel, switch to it first.</li>
+          <li>Press F12 (on a Mac, Option+Command+I) and choose the <b class="text-ink">Network</b> tab.</li>
+          <li>Click <b class="text-ink">Library</b> in YouTube Music, then type <b class="text-ink">browse</b> in the Network tab's filter box.</li>
+          <li>Right-click a <b class="text-ink">browse</b> line, choose <b class="text-ink">Copy</b>, then <b class="text-ink">Copy as cURL</b>, and paste it here.</li>
+        </ol>
+        <textarea id="yt_sign_in" rows="3" aria-label="Your YouTube Music sign-in" class="field font-mono !text-[13px]" placeholder="${isConnected('ytmusic') ? 'Saved. Paste again only if it stops working.' : 'Paste here'}" autocomplete="off" spellcheck="false"></textarea>
+        <p class="text-[13px]">This works like your password. It's stored encrypted on your server.</p></div></div>`
+      + testBtn('ytmusic');
   } else if (s.id === 'apps') {
     body = `<div class="row text-[14px] text-ink-2"><span>In your app's scrobbling settings, choose <b class="text-ink">ListenBrainz</b> (or "custom server") and enter:</span></div>`
       + copyRow('URL', ep.url) + copyRow('Token', ep.token);
@@ -340,6 +353,12 @@ async function testSource(svc, btn) {
     } else if (svc === 'subsonic') {
       await save({ subsonic_url: val('subsonic_url'), subsonic_user: val('subsonic_user'), subsonic_password: val('subsonic_password'), subsonic_enabled: true });
       res = await json('/api/pipeline/test/subsonic', { method: 'POST' });
+    } else if (svc === 'ytmusic') {
+      res = val('yt_sign_in') ? await json('/api/ytmusic/connect', { method: 'POST', body: { sign_in: $('yt_sign_in').value } }) : isConnected('ytmusic') ? { ok: true } : { ok: false, error: 'Paste your sign-in first.' };
+      if (res.ok) {
+        $('yt_sign_in').value = '';
+        if (res.account) res.message = res.latest ? `Connected as ${res.account}. Last played: ${res.latest}` : `Connected as ${res.account}. Your next song will be the first scrobble.`;
+      }
     } else if (svc === 'lastfm-src') {
       const lfmBody = { lastfm_username: val('lastfm_username'), source_mode: await sourceModeFor() };
       if (val('lastfm_api_key')) lfmBody.lastfm_api_key = val('lastfm_api_key');

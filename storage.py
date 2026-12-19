@@ -66,6 +66,8 @@ ENV_MAP = {
     "subsonic_user": "SUBSONIC_USER",
     "subsonic_password": "SUBSONIC_PASSWORD",
     "subsonic_enabled": "SUBSONIC_ENABLED",
+    "ytmusic_scrobble": "YTMUSIC_SCROBBLE",
+    "ytmusic_cookie": "YTMUSIC_COOKIE",
     "maloja_url": "MALOJA_URL",
     "maloja_api_key": "MALOJA_API_KEY",
     "maloja_enabled": "MALOJA_ENABLED",
@@ -108,6 +110,7 @@ DEFAULTS = {
     "plex_enabled": "0",
     "jellyfin_enabled": "0",
     "subsonic_enabled": "0",
+    "ytmusic_scrobble": "0",
     "maloja_enabled": "0",
     "client_spotify_enabled": "1",
     "client_lastfm_enabled": "0",
@@ -359,6 +362,14 @@ def db_init() -> None:
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_scrobble_client ON scrobble_log(client, norm_key, scrobbled_at)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS source_state (
+                source TEXT PRIMARY KEY,
+                data   TEXT NOT NULL
+            )
+            """
         )
         conn.execute(
             """
@@ -797,6 +808,8 @@ def is_configured(cfg: Optional[dict[str, str]] = None) -> bool:
         cfg = get_all_config()
     if not cfg.get("spotify_sp_dc"):
         return False
+    if has_ytmusic_configured(cfg):
+        return True
     mode = cfg.get("source_mode", "apple_music")
     if mode == "apple_music":
         return has_apple_configured(cfg)
@@ -1207,6 +1220,22 @@ def scrobble_count(client: Optional[str] = "lastfm") -> int:
         else:
             row = conn.execute("SELECT COUNT(*) AS cnt FROM scrobble_log WHERE status = 'scrobbled'").fetchone()
         return int(row["cnt"]) if row else 0
+
+
+def get_source_state(source: str) -> str:
+    with connect_db() as conn:
+        row = conn.execute("SELECT data FROM source_state WHERE source = ?", (source,)).fetchone()
+    return row["data"] if row else ""
+
+
+def set_source_state(source: str, data: str) -> None:
+    with connect_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO source_state (source, data) VALUES (?, ?)", (source, data))
+
+
+def plays_between(first: int, last: int) -> list[dict[str, Any]]:
+    with connect_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT source, track, artist, played_at FROM plays WHERE played_at BETWEEN ? AND ?", (int(first), int(last)))]
 
 
 def play_exists(norm_key: str, played_at: int, window_seconds: int = 90) -> bool:
@@ -1791,6 +1820,10 @@ def has_plex_configured(cfg: dict[str, str]) -> bool:
 
 def has_jellyfin_configured(cfg: dict[str, str]) -> bool:
     return cfg.get("jellyfin_enabled") == "1" and bool(cfg.get("jellyfin_url") and cfg.get("jellyfin_api_key"))
+
+
+def has_ytmusic_configured(cfg: dict[str, str]) -> bool:
+    return cfg.get("ytmusic_scrobble") == "1" and bool(cfg.get("ytmusic_cookie"))
 
 
 def has_subsonic_configured(cfg: dict[str, str]) -> bool:

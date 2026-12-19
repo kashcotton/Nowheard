@@ -399,7 +399,7 @@ class YouTubeTests(StorageCase):
             (f"curl 'https://music.youtube.com/youtubei/v1/browse' \\\n  -H 'accept: */*' \\\n  -b '{cookie}' \\\n  -H 'x-goog-authuser: 2'", "2"),
             (f"curl 'https://x' -H 'Cookie: {cookie}' -H 'accept: x'", "0"),
         ]:
-            self.assertEqual(services.YouTubeMusic.read_sign_in(raw), (cookie, user), raw)
+            self.assertEqual(services.YouTubeMusic.read_sign_in(raw), (cookie, user, ""), raw)
         with self.assertRaises(services.ServiceProblem):
             services.YouTubeMusic.read_sign_in("hello")
 

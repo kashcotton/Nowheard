@@ -47,6 +47,7 @@ import security
 import sources
 import spotify_worker
 import storage
+import ytlisten
 
 load_dotenv()
 
@@ -134,6 +135,7 @@ _discord_ipc = discord_rpc.DiscordIPCClient()
 _spotify_player = spotify_worker.SpotifyPlayer()
 _spotify_player.wake = _queue_wakeup.set
 transfer.setup(services.build(_spotify_player, _apple_client))
+_ytmusic_listener = ytlisten.Listener(transfer.service("ytmusic"))
 _play_tracker = pipeline.PlayTracker()
 
 
@@ -866,6 +868,7 @@ _SOURCE_LABELS = {
     "jellyfin": "Jellyfin",
     "subsonic": "Navidrome",
     "webscrobbler": "Web Scrobbler",
+    "ytmusic": "YouTube Music",
     "spotify": "Spotify",
     "maloja": "Maloja",
 }
@@ -2570,6 +2573,7 @@ def api_setup_state():
                 "plex": storage.has_plex_configured(cfg),
                 "jellyfin": storage.has_jellyfin_configured(cfg),
                 "subsonic": storage.has_subsonic_configured(cfg),
+                "ytmusic": storage.has_ytmusic_configured(cfg),
             },
             "clients": {
                 "lastfm": storage.has_lastfm_scrobbler_configured(cfg) and cfg.get("client_lastfm_enabled") == "1",
@@ -2631,6 +2635,40 @@ def api_setup_save():
     return jsonify({"ok": True})
 
 
+@app.route("/api/ytmusic/connect", methods=["POST"])
+@admin_required
+def api_ytmusic_connect():
+    raw = str((request.get_json(silent=True) or {}).get("sign_in") or "")[:50_000]
+    youtube = transfer.service("ytmusic")
+
+    def work():
+        account = youtube.sign_in(raw)
+        recent = [ytlisten.entry(r) for r in youtube.history()[1][:1]]
+        _ytmusic_scrobbling(True)
+        return {"account": account, "latest": f"{recent[0]['title']} by {recent[0]['artist']}" if recent else ""}
+
+    return _transfer_reply(work)
+
+
+@app.route("/api/ytmusic/scrobbling", methods=["POST"])
+@admin_required
+def api_ytmusic_scrobbling():
+    on = (request.get_json(silent=True) or {}).get("on") is True
+    if on and not transfer.service("ytmusic").connected():
+        return jsonify({"ok": False, "error": "Connect YouTube Music in the Setup Guide first."}), 400
+    _ytmusic_scrobbling(on)
+    return jsonify({"ok": True})
+
+
+def _ytmusic_scrobbling(on: bool) -> None:
+    if on and storage.get_config("ytmusic_scrobble") != "1":
+        _ytmusic_listener.forget()
+    _ytmusic_listener.wake()
+    storage.set_token_health("ytmusic", True, "Connected")
+    storage.set_config("ytmusic_scrobble", "1" if on else "0")
+    signal_restart()
+
+
 @app.route("/api/pipeline/overview")
 @login_required
 def api_pipeline_overview():
@@ -2638,6 +2676,7 @@ def api_pipeline_overview():
     stats = storage.list_endpoint_stats()
     base_url = request.host_url.rstrip("/")
     wh_tok = cfg.get("webhook_token", "")
+    youtube_health = storage.get_token_health().get("ytmusic", {})
 
     def _stat(kind: str, name: str) -> dict:
         return stats.get(f"{kind}:{name}", {})
@@ -2650,6 +2689,15 @@ def api_pipeline_overview():
             "configured": storage.has_apple_configured(cfg),
             "enabled": cfg.get("source_mode", "apple_music") in ("apple_music", "both", "all"),
             "stat": _stat("source", "apple_music"),
+        },
+        {
+            "id": "ytmusic",
+            "name": "YouTube Music",
+            "mode": "poll",
+            "configured": bool(cfg.get("ytmusic_cookie")),
+            "enabled": cfg.get("ytmusic_scrobble") == "1",
+            "stat": _stat("source", "ytmusic"),
+            "note": "" if youtube_health.get("ok", True) or not storage.has_ytmusic_configured(cfg) else youtube_health.get("message", ""),
         },
         {
             "id": "plex",
@@ -3175,6 +3223,33 @@ def _poll_subsonic(cfg: dict) -> int:
     return _feed_tracker("subsonic", items, cfg)
 
 
+def _poll_ytmusic(cfg: dict) -> int:
+    results: list[dict] = []
+
+    def play(item: dict, start: int) -> None:
+        results.append(pipeline.scrobble(ytlisten.track(item, start), cfg, _lastfm_client, _listenbrainz_client, _maloja_client))
+
+    def show(item: dict, start: int) -> None:
+        heard = pipeline.get_listening()
+        if heard and heard.get("source", "").split(":")[0] != "ytmusic" and pipeline.same_song(item["title"], item["artist"], heard.get("track", ""), heard.get("artist", "")):
+            return
+        results.append(pipeline.now_playing(ytlisten.track(item, start), cfg, _lastfm_client, _listenbrainz_client, _maloja_client))
+
+    try:
+        checked = _ytmusic_listener.poll(cfg, play, show)
+    except services.ServiceProblem as exc:
+        storage.set_token_health("ytmusic", False, str(exc))
+        if "signed you out" in str(exc):
+            sources.send_expiry_alert(cfg.get("notify_webhook_url", ""), "YouTube Music", str(exc))
+        raise
+    if checked and not storage.get_token_health().get("ytmusic", {}).get("ok"):
+        storage.set_token_health("ytmusic", True, "Connected")
+        storage.record_endpoint_stat("source", "ytmusic", status="active", detail="Connected")
+    if results:
+        notify_state_change()
+    return _handle_results(results)
+
+
 def _active_pollers(cfg: dict) -> list[tuple[str, object]]:
     mode = cfg.get("source_mode", "apple_music")
     jobs: list[tuple[str, object]] = []
@@ -3188,6 +3263,8 @@ def _active_pollers(cfg: dict) -> list[tuple[str, object]]:
         jobs.append(("plex", _poll_plex))
     if storage.has_jellyfin_configured(cfg):
         jobs.append(("jellyfin", _poll_jellyfin))
+    if storage.has_ytmusic_configured(cfg):
+        jobs.append(("ytmusic", _poll_ytmusic))
     if storage.has_subsonic_configured(cfg):
         jobs.append(("subsonic", _poll_subsonic))
     return jobs

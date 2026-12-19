@@ -496,46 +496,119 @@ class YouTubeMusic(Service):
 
     def __init__(self) -> None:
         self._client: Any = None
-        self._cookie: Optional[str] = None
+        self._using: tuple[str, str, str, str] = ("", "", "", "")
+        self._renewed = float("-inf")
         self._lock = threading.Lock()
 
     @staticmethod
-    def read_sign_in(raw: str) -> tuple[str, str]:
+    def read_sign_in(raw: str) -> tuple[str, str, str]:
         text = raw.strip()
+        if '^"' in text:
+            text = re.sub(r"\^(.)", r"\1", text)
         m = re.search(r"(?:^|\n|-H \$?['\"]|-b \$?['\"])\s*(?:cookie\s*:\s*)?((?:[^\n'\"]*;\s*)?(?:__Secure-3PAPISID|SAPISID)=[^\n'\"]+)", text, re.IGNORECASE)
         cookie = m.group(1).strip() if m else ""
         if "__Secure-3PAPISID=" not in cookie:
             raise ServiceProblem("That doesn't include a YouTube Music sign-in. Copy the whole request, then paste it again.")
         user = re.search(r"x-goog-authuser['\"]?\s*:\s*['\"]?(\d+)", text, re.IGNORECASE)
-        return cookie, user.group(1) if user else "0"
+        brand = re.search(r"x-goog-pageid['\"]?\s*:\s*['\"]?(\d{5,40})", text, re.IGNORECASE) or re.search(r"onBehalfOfUser\W+(\d{5,40})", text)
+        return cookie, user.group(1) if user else "0", brand.group(1) if brand else ""
 
     @staticmethod
-    def _open(cookie: str, user: str) -> Any:
+    def _open(cookie: str, user: str, brand: str = "") -> Any:
         from ytmusicapi import YTMusic
 
         if not cookie:
             return YTMusic()
-        return YTMusic({"cookie": cookie, "x-goog-authuser": user or "0", "authorization": "SAPISIDHASH", "origin": "https://music.youtube.com", "content-type": "application/json"})
+        headers = {"cookie": cookie, "x-goog-authuser": user or "0", "authorization": "SAPISIDHASH", "origin": "https://music.youtube.com", "content-type": "application/json"}
+        if brand:
+            headers["x-goog-pageid"] = brand
+        return YTMusic(headers, user=brand or None)
 
     def sign_in(self, raw: str) -> str:
-        cookie, user = self.read_sign_in(raw)
-        info = self._ask(self._open(cookie, user).get_account_info)
-        storage.set_config("ytmusic_cookie", cookie)
-        storage.set_config("ytmusic_user", user)
-        return str(info.get("accountName") or "YouTube Music")
+        cookie, user, brand = self.read_sign_in(raw)
+        info = self._ask(self._open(cookie, user, brand).get_account_info)
+        name = str(info.get("accountName") or "YouTube Music")
+        handle = str(info.get("channelHandle") or "")
+        with self._lock:
+            storage.set_config("ytmusic_account", " ".join(x for x in (name, handle, brand) if x))
+            storage.set_config("ytmusic_user", user)
+            storage.set_config("ytmusic_brand", brand)
+            storage.set_config("ytmusic_cookie", cookie)
+        return f"{name} ({handle})" if handle else name
 
     def sign_out(self) -> None:
-        storage.set_config("ytmusic_cookie", "")
+        with self._lock:
+            for key in ("ytmusic_cookie", "ytmusic_user", "ytmusic_brand", "ytmusic_account"):
+                storage.set_config(key, "")
+        storage.set_config("ytmusic_scrobble", "0")
+        storage.set_source_state("ytmusic", "")
+
+    def history(self) -> tuple[str, list[dict[str, Any]]]:
+        yt, account = self._session()
+        return account, self._history(yt)
+
+    def _history(self, yt: Any) -> list[dict[str, Any]]:
+        from ytmusicapi.exceptions import YTMusicServerError
+
+        try:
+            rows = yt.get_history()
+        except YTMusicServerError as exc:
+            if "HTTP" in str(exc):
+                return self._ask(self._again, exc)
+            rows = []
+        except (KeyError, TypeError, IndexError, AttributeError) as exc:
+            return self._ask(self._again, exc)
+        if not rows:
+            try:
+                self._ask(yt.get_account_info)
+            except ServiceProblem:
+                raise ServiceProblem("YouTube Music signed you out. Connect it again in the Setup Guide.") from None
+        self._keep_signed_in(yt)
+        return rows
+
+    @staticmethod
+    def _again(exc: Exception) -> Any:
+        raise exc
+
+    def length(self, ref: str) -> int:
+        try:
+            details = (self._yt().get_song(ref) or {}).get("videoDetails") or {}
+            return max(0, int(details.get("lengthSeconds") or 0))
+        except Exception as exc:
+            log.info("YouTube Music didn't give a song length: %s", type(exc).__name__)
+            return 0
+
+    def _keep_signed_in(self, yt: Any) -> None:
+        if time.monotonic() - self._renewed < 1800:
+            return
+        fresh = {c.name: c.value for c in yt._session.cookies if c.value and c.value != "EXPIRED"}
+        with self._lock:
+            saved, user, brand, account = self._saved()
+            if not saved or yt is not self._client or (saved, user, brand, account) != self._using:
+                return
+            parts = [p.strip().partition("=") for p in saved.split(";") if p.strip()]
+            renewed = "; ".join(f"{name}={fresh.get(name, value)}" for name, _, value in parts)
+            if renewed != saved:
+                storage.set_config("ytmusic_cookie", renewed)
+                self._client, self._using = self._open(renewed, user, brand), (renewed, user, brand, account)
+        self._renewed = time.monotonic()
 
     def connected(self) -> bool:
         return bool(storage.get_config("ytmusic_cookie"))
 
     def _yt(self) -> Any:
-        cookie = storage.get_config("ytmusic_cookie")
+        return self._session()[0]
+
+    @staticmethod
+    def _saved() -> tuple[str, str, str, str]:
+        return tuple(storage.get_config(key) for key in ("ytmusic_cookie", "ytmusic_user", "ytmusic_brand", "ytmusic_account"))
+
+    def _session(self) -> tuple[Any, str]:
         with self._lock:
-            if self._client is None or self._cookie != cookie:
-                self._client, self._cookie = self._open(cookie, storage.get_config("ytmusic_user")), cookie
-            return self._client
+            now = self._saved()
+            if self._client is None or self._using != now:
+                self._client, self._using = self._open(*now[:3]), now
+            return self._client, now[3]
 
     def _ask(self, work: Any, *args: Any, **kwargs: Any) -> Any:
         from ytmusicapi.exceptions import YTMusicError
@@ -551,7 +624,7 @@ class YouTubeMusic(Service):
             log.warning("YouTube Music: %s", text[:200])
             raise ServiceProblem("YouTube Music refused the request. Connect it again if this keeps happening.") from None
         except (KeyError, TypeError, IndexError, AttributeError) as exc:
-            log.warning("YouTube Music sent something unexpected: %r", exc)
+            log.warning("YouTube Music sent something unexpected: %s", repr(exc)[:200])
             raise ServiceProblem("YouTube Music couldn't be read. You may be signed out, so connect it again and retry.") from None
 
     @staticmethod

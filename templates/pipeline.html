@@ -30,10 +30,21 @@
   <section class="surface p-6 space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-base font-semibold text-ink">Your Servers</h2>
-        <p class="text-xs text-ink-2 mt-0.5">Connect Plex, Jellyfin, Navidrome, or Maloja. Passwords and keys are encrypted.</p>
+        <h2 class="text-base font-semibold text-ink">Your Services</h2>
+        <p class="text-xs text-ink-2 mt-0.5">Connect YouTube Music, Plex, Jellyfin, Navidrome, or Maloja. Passwords and keys are encrypted.</p>
       </div>
       <button onclick="saveIntegrations()" class="btn-primary text-xs">Save</button>
+    </div>
+
+    <div class="rounded-xl bg-fill border border-sep/[0.08] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <span class="text-sm font-semibold text-ink">YouTube Music</span>
+        <p id="ytState" class="text-xs text-ink-2 mt-0.5"></p>
+      </div>
+      <div class="flex items-center gap-4">
+        <a href="/setup" id="ytConnect" class="btn-secondary text-xs">Connect</a>
+        <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer"><input id="ytEnabled" type="checkbox" class="accent-accent" onchange="toggleYouTube(this.checked)"> On</label>
+      </div>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -327,16 +338,22 @@ function copyText(id) {
   navigator.clipboard.writeText(txt).then(() => showToast('Copied.'));
 }
 
+async function toggleYouTube(on) {
+  const d = await NH.json('/api/ytmusic/scrobbling', { method: 'POST', body: { on } });
+  showToast(d.ok ? (on ? 'YouTube Music scrobbling is on.' : 'YouTube Music scrobbling is off.') : d.error, d.ok);
+  loadOverview();
+}
+
 async function loadOverview() {
   const res = await fetch('/api/pipeline/overview');
   const d = await res.json();
 
   document.getElementById('sourcesGrid').innerHTML = d.sources.map(s => {
     const active = s.configured && s.enabled;
-    const isErr = s.stat && s.stat.status === 'error';
+    const isErr = s.note || (s.stat && s.stat.status === 'error');
     const dot = isErr ? 'bg-red' : (active ? 'bg-green' : 'bg-ink-3');
     const captured = (s.stat && s.stat.captured_count) || 0;
-    const last = (s.stat && s.stat.last_event) || (active ? 'Waiting for plays' : 'Not set up');
+    const last = s.note || (s.stat && s.stat.last_event) || (active ? 'Waiting for plays' : 'Not set up');
     return `
       <div class="surface p-4 flex flex-col justify-between gap-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -345,7 +362,7 @@ async function loadOverview() {
             <span class="text-sm font-semibold text-ink truncate">${esc(s.name)}</span>
           </div>
         </div>
-        <div class="text-xs text-ink-2 truncate">${esc(last)}</div>
+        <div class="text-xs text-ink-2 ${s.note ? '' : 'truncate'}">${esc(last)}</div>
         <div class="flex items-center justify-between text-[11px] text-ink-3 pt-1 border-t border-sep/[0.06]">
           <span>Plays received</span>
           <span class="font-mono text-ink">${captured}</span>
@@ -377,6 +394,11 @@ async function loadOverview() {
   }).join('');
 
   if (isAdmin) {
+    const yt = d.sources.find((s) => s.id === 'ytmusic') || {};
+    document.getElementById('ytEnabled').checked = !!(yt.configured && yt.enabled);
+    document.getElementById('ytEnabled').disabled = !yt.configured;
+    document.getElementById('ytConnect').textContent = yt.configured ? 'Reconnect' : 'Connect';
+    document.getElementById('ytState').textContent = yt.note || (!yt.configured ? 'Scrobbles what you play on your phone, TV, and speakers.' : yt.enabled ? 'Scrobbling from every device on your account.' : 'Connected, but not scrobbling.');
     document.getElementById('plexUrl').value = d.config.plex_url || '';
     document.getElementById('plexUser').value = d.config.plex_user || '';
     document.getElementById('plexEnabled').checked = !!d.config.plex_enabled;

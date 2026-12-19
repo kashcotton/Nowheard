@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
+import matching
 import sources
 import storage
 
@@ -34,6 +35,7 @@ _RE_FEAT_TAIL = re.compile(
 _rules_cache: dict[str, Any] = {}
 _executor: Optional[ThreadPoolExecutor] = None
 _executor_lock = threading.Lock()
+_record_lock = threading.Lock()
 
 
 def _pool() -> ThreadPoolExecutor:
@@ -363,6 +365,21 @@ def now_playing(
     }
 
 
+def same_song(a_title: str, a_artist: str, b_title: str, b_artist: str) -> bool:
+    if sources.normalize_scrobble_key(a_artist, a_title) == sources.normalize_scrobble_key(b_artist, b_title):
+        return True
+    return matching.title_similarity(a_title, b_title) >= 0.85 and matching.artist_similarity(a_artist, [b_artist]) >= 0.7
+
+
+def _heard_elsewhere(item: sources.SourceTrack, ts: int) -> bool:
+    ours = _source_base(item) == "ytmusic"
+    window = max(90, min(240, int((item.duration or 200) * 0.6)))
+    return any(
+        (p["source"].split(":")[0].lower() == "ytmusic") != ours and same_song(item.track, item.artist, p["track"], p["artist"])
+        for p in storage.plays_between(ts - window, ts + window)
+    )
+
+
 def scrobble(
     item: sources.SourceTrack,
     cfg: dict[str, str],
@@ -384,31 +401,32 @@ def scrobble(
         "album": prepared.album,
         "played_at": ts,
     }
-    if storage.play_exists(norm, ts, sources.dedupe_window(prepared.duration)):
-        return {**base, "queued_spotify": False, "duplicate": True, "clients": {}}
+    with _record_lock:
+        if storage.play_exists(norm, ts, sources.dedupe_window(prepared.duration)) or _heard_elsewhere(prepared, ts):
+            return {**base, "queued_spotify": False, "duplicate": True, "clients": {}}
 
-    queued = False
-    if spotify and ts >= time.time() - SPOTIFY_LIVE_WINDOW:
-        window = (prepared.duration + 60) if prepared.duration else 600
-        queued = _enqueue_spotify(prepared, cfg, recent_window=min(900, window))
+        queued = False
+        if spotify and ts >= time.time() - SPOTIFY_LIVE_WINDOW:
+            window = (prepared.duration + 60) if prepared.duration else 600
+            queued = _enqueue_spotify(prepared, cfg, recent_window=min(900, window))
 
-    storage.record_endpoint_stat(
-        "source",
-        _source_base(prepared),
-        status="active",
-        detail=f"{prepared.track} — {prepared.artist}",
-        captured_delta=1,
-        last_event=f"{prepared.track} — {prepared.artist}",
-    )
-    live_limit = (prepared.duration or 240) + 30
-    if spotify and time.time() - ts < live_limit:
-        cur = get_listening()
-        if not cur or cur.get("norm") != norm:
-            set_listening(prepared, started_at=float(ts))
-    play_id = storage.record_play(
-        prepared.source, prepared.track, prepared.artist, prepared.album,
-        prepared.artwork, norm, ts, prepared.duration,
-    )
+        storage.record_endpoint_stat(
+            "source",
+            _source_base(prepared),
+            status="active",
+            detail=f"{prepared.track} — {prepared.artist}",
+            captured_delta=1,
+            last_event=f"{prepared.track} — {prepared.artist}",
+        )
+        live_limit = (prepared.duration or 240) + 30
+        if spotify and time.time() - ts < live_limit:
+            cur = get_listening()
+            if not cur or cur.get("norm") != norm:
+                set_listening(prepared, started_at=float(ts))
+        play_id = storage.record_play(
+            prepared.source, prepared.track, prepared.artist, prepared.album,
+            prepared.artwork, norm, ts, prepared.duration,
+        )
 
     targets = _targets(_source_base(prepared), cfg)
     messages: dict[str, str] = {}

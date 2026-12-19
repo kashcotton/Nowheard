@@ -123,21 +123,25 @@ def read_text(text: str, name: str = "") -> list[dict[str, Any]]:
     return found
 
 
-def _soundcloud_song(raw: dict[str, Any]) -> dict[str, Any]:
-    def text(key: str) -> str:
-        return re.sub(r"\s+", " ", str(raw.get(key) or "")).strip()
-
-    title = re.sub(r"\s*[\[(](?:free\s*(?:download|dl)|out now)[^\])]*[\])]", "", text("title"), flags=re.IGNORECASE) or text("title")
-    artist = text("artist")
+def tidy(title: str, artist: str, uploader: str) -> tuple[str, str]:
+    title = re.sub(r"\s*[\[(](?:free\s*(?:download|dl)|out now)[^\])]*[\])]", "", title, flags=re.IGNORECASE) or title
     parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
     if len(parts) == 2 and all(parts):
         lead = matching.fold(parts[0])
         if artist:
             if lead and lead == matching.fold(artist):
                 title = parts[1]
-        elif not VERSION.search(parts[1]) or lead == matching.fold(text("uploader")):
+        elif not VERSION.search(parts[1]) or lead == matching.fold(uploader):
             artist, title = parts
-    return song(title, artist or text("uploader"), text("album"), text("isrc"), raw.get("duration"), text("artwork"), text("url"))
+    return artist or uploader, title
+
+
+def _soundcloud_song(raw: dict[str, Any]) -> dict[str, Any]:
+    def text(key: str) -> str:
+        return re.sub(r"\s+", " ", str(raw.get(key) or "")).strip()
+
+    artist, title = tidy(text("title"), text("artist"), text("uploader"))
+    return song(title, artist, text("album"), text("isrc"), raw.get("duration"), text("artwork"), text("url"))
 
 
 def read_soundcloud(songs: Any) -> list[dict[str, Any]]:

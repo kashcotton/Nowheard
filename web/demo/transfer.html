@@ -167,7 +167,7 @@ const connectCard = (s) => (s.key === 'tidal' ? `<form id="tidal-form" class="ca
   <label class="block text-[13px] text-ink-2">Client ID<input id="tidal-id" class="field mt-1 font-mono" value="${esc(TIDAL_ID)}" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
   <button class="btn-accent">Sign In with TIDAL</button></form>` : `<form id="yt-form" class="card p-5 space-y-4"><div><h2 class="title-2">Connect YouTube Music</h2><p class="text-[15px] text-ink-2 mt-1">YouTube Music has no sign-in for other apps, so you copy yours from a computer browser.</p></div>
   <ol class="pl-5 list-decimal space-y-2 text-[15px] text-ink-2">
-    <li>Open <a class="text-accent" href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com</a> in Chrome or Edge and sign in.</li>
+    <li>Open <a class="text-accent" href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com</a> in Chrome or Edge and sign in. If you use a brand account or a second channel, switch to it first.</li>
     <li>Press F12 (on a Mac, Option+Command+I) and choose the <strong class="text-ink">Network</strong> tab.</li>
     <li>Click <strong class="text-ink">Library</strong> in YouTube Music, then type <strong class="text-ink">browse</strong> in the Network tab's filter box.</li>
     <li>Right-click a <strong class="text-ink">browse</strong> line, choose <strong class="text-ink">Copy</strong>, then <strong class="text-ink">Copy as cURL</strong>, and paste it here.</li></ol>
