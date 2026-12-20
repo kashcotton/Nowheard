@@ -17,7 +17,7 @@ import storage
 import ytlisten
 from test_import import StorageCase
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 ME, OTHER = "a" * 64, "b" * 64
 
 

@@ -2,8 +2,8 @@
   "name": "nowheard",
   "private": true,
   "scripts": {
-    "build:css": "tailwindcss -c tailwind.config.js -i styles/app.css -o static/app.css --minify && cp static/app.css web/app.css",
-    "watch:css": "tailwindcss -c tailwind.config.js -i styles/app.css -o static/app.css --watch"
+    "build:css": "tailwindcss -c tailwind.config.js -i styles/app.css -o server/static/app.css --minify && cp server/static/app.css web/app.css",
+    "watch:css": "tailwindcss -c tailwind.config.js -i styles/app.css -o server/static/app.css --watch"
   },
   "devDependencies": {
     "tailwindcss": "3.4.17"

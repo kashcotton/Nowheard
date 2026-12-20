@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="static/logo.svg" alt="Nowheard" width="88" height="88">
+  <img src="server/static/logo.svg" alt="Nowheard" width="88" height="88">
 </p>
 
 <h1 align="center">Nowheard</h1>
@@ -338,10 +338,10 @@ The [`web/`](web/) directory is a zero-dependency Cloudflare Pages site and Page
 
 ## Native macOS App & Development
 
-The standalone Swift macOS 14+ app remains available in [`Sources/AirScrobble/`](Sources/AirScrobble/):
+The standalone Swift macOS 14+ app remains available in [`mac/`](mac/):
 
 ```sh
-./build-mac.sh
+cd mac && ./build-mac.sh
 open AirScrobble.app
 ```
 
@@ -349,10 +349,10 @@ Run the test suites locally:
 
 ```sh
 pip install -r requirements.txt
-python3 -m unittest test_dashboard test_scrobbler -v
+PYTHONPATH=server python3 -m unittest discover -s tests
 npm install && npm run build:css
 python3 tools/build_demo.py
-swift test
+(cd mac && swift test)
 ```
 
 ---

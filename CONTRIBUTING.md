@@ -15,7 +15,7 @@ Bug reports, ideas, and code are welcome.
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m unittest discover -p "test_*.py"
+PYTHONPATH=server .venv/bin/python -m unittest discover -s tests
 ```
 
 ## Who owns your code

@@ -10,5 +10,5 @@ echo "$SUM  $WORK/minih264e.h" | shasum -a 256 -c -
 python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/pip" install -q ziglang==0.17.1
 "$WORK/venv/bin/python" -m ziglang cc -target wasm32-wasi -mexec-model=reactor -O3 -msimd128 \
-  -DNDEBUG -fno-sanitize=all -w -I"$WORK" -Wl,--strip-all encode.c -o ../../static/encoder/h264.wasm
-ls -l ../../static/encoder/h264.wasm
+  -DNDEBUG -fno-sanitize=all -w -I"$WORK" -Wl,--strip-all encode.c -o ../../server/static/encoder/h264.wasm
+ls -l ../../server/static/encoder/h264.wasm

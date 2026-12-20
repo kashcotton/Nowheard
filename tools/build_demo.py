@@ -110,7 +110,7 @@ def main() -> None:
     os.environ["NOWHEARD_START_WORKERS"] = "0"
     os.environ.pop("AIRSCROBBLE_START_WORKERS", None)
     os.environ["DASHBOARD_PASS"] = ""
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "server"))
     import dotenv
 
     dotenv.load_dotenv = lambda *a, **k: False
@@ -186,11 +186,11 @@ def main() -> None:
     text = json.dumps(snap, separators=(",", ":")).replace("http://localhost", HOST)
     (DEMO / "data.json").write_text(text)
 
-    shutil.copy(ROOT / "static" / "app.js", WEB / "app.js")
-    shutil.copy(ROOT / "static" / "replay-video.js", WEB / "replay-video.js")
-    shutil.copytree(ROOT / "static" / "encoder", WEB / "encoder", dirs_exist_ok=True)
-    shutil.copy(ROOT / "static" / "app.css", WEB / "app.css")
-    shutil.copy(ROOT / "static" / "logo.svg", WEB / "logo.svg")
+    shutil.copy(ROOT / "server" / "static" / "app.js", WEB / "app.js")
+    shutil.copy(ROOT / "server" / "static" / "replay-video.js", WEB / "replay-video.js")
+    shutil.copytree(ROOT / "server" / "static" / "encoder", WEB / "encoder", dirs_exist_ok=True)
+    shutil.copy(ROOT / "server" / "static" / "app.css", WEB / "app.css")
+    shutil.copy(ROOT / "server" / "static" / "logo.svg", WEB / "logo.svg")
     shutil.rmtree(work, ignore_errors=True)
     print(f"demo built: {len(PAGES) + 1} pages, data.json {len(text) // 1024} KB")
 

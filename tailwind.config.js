@@ -1,7 +1,7 @@
 const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 
 module.exports = {
-  content: ["./templates/**/*.html", "./web/**/*.html", "./web/demo/mock-api.js", "./web/snow.js"],
+  content: ["./server/templates/**/*.html", "./web/**/*.html", "./web/demo/mock-api.js", "./web/snow.js"],
   darkMode: "media",
   theme: {
     extend: {
