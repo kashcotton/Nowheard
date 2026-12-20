@@ -130,6 +130,8 @@
   
 
   
+
+  
   <section class="panel p-6 space-y-5">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="flex-1 min-w-[220px]">
@@ -138,7 +140,6 @@
       </div>
       <button type="button" id="invite-btn" class="btn-accent">Invite Someone</button>
     </div>
-    
     <div id="link-box" class="hidden rounded-xl bg-fill p-4 space-y-2.5" role="status">
       <p id="link-text" class="text-[13px] text-ink-2"></p>
       <div class="flex items-center gap-2">
@@ -227,7 +228,6 @@ async function loadUsers() {
         <span class="text-[15px] font-semibold truncate">${escapeHtml(u.username)}</span>
         ${u.role === 'admin' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent">Admin</span>' : ''}
         ${u.you ? '<span class="text-[13px] text-ink-2">You</span>' : ''}
-        ${data.signups && u.email ? `<span class="text-[13px] text-ink-2 truncate">${escapeHtml(u.email)}</span>` : ''}
       </div>
       ${u.you ? '' : `<div class="flex flex-wrap items-center gap-2">
         ${u.main ? '' : `<button type="button" data-do="role" class="btn-secondary !py-1 !px-3 !text-xs">${u.role === 'admin' ? 'Remove Admin' : 'Make Admin'}</button>`}
@@ -244,17 +244,13 @@ async function loadUsers() {
     </div>`).join('');
   const others = people.filter((u) => !u.main);
   const servers = data.servers || [];
-  $('shared').classList.toggle('hidden', !!data.signups || !others.length || !servers.length);
+  $('shared').classList.toggle('hidden', !others.length || !servers.length);
   $('shared-list').innerHTML = others.map((u) => `
     <div class="py-3.5 flex flex-wrap items-center gap-3">
       <span class="w-32 text-[15px] font-medium truncate">${escapeHtml(u.username)}</span>
       ${servers.map((k) => `<input type="text" data-shared="${k}" data-id="${u.id}" value="${escapeHtml(u.shared[k])}" data-saved="${escapeHtml(u.shared[k])}" maxlength="100" autocapitalize="none" autocomplete="off" spellcheck="false" aria-label="${SERVERS[k]} account for ${escapeHtml(u.username)}" placeholder="${SERVERS[k]} account name" class="field !w-auto flex-1 min-w-[160px]">`).join('')}
     </div>`).join('');
-  $('players').classList.toggle('hidden', !!data.signups || !others.length);
-  if (data.signups) {
-    $('signups').value = data.signups.mode;
-    $('signups-note').textContent = data.signups.email ? `${people.length} of ${data.signups.most} accounts used.` : 'Email isn’t set up on this server, so new accounts are off.';
-  }
+  $('players').classList.toggle('hidden', !others.length);
   const p = data.players;
   $('player-limit').innerHTML = Array.from({ length: p.most }, (_, i) => `<option value="${i + 1}" ${i + 1 === p.limit ? 'selected' : ''}>${i + 1}${i + 1 === p.suggested ? ' (suggested)' : ''}</option>`).join('');
 }
@@ -289,7 +285,6 @@ const ACTIONS = {
   async reset(u) {
     const d = await json(`/api/users/${u.id}/reset`, { method: 'POST' });
     if (!d.ok) return toast(d.error || 'Couldn’t make a link.', false);
-    if (d.sent) return toast(`Sent ${u.username} a link to choose a new password.`);
     showLink(d, `Send this link to ${u.username} so they can choose a new password. It works once, for 24 hours.`);
   },
   async remove(u) {
@@ -308,7 +303,7 @@ function askRemove(name) {
     box.innerHTML = `<form method="dialog" class="p-6 space-y-4">
       <div><h2 id="remove-title" class="text-[19px] font-semibold break-words">Remove ${escapeHtml(name)}?</h2>
       <p class="mt-1.5 text-[15px] text-ink-2">This deletes their account, history, and saved logins from this server. If they want their history, ask them to download it from Your History first.</p></div>
-      <label class="self-only flex items-start gap-2.5 text-[15px]"><input type="checkbox" name="keep" checked class="mt-1"><span>Keep a copy of their data in the server's <code>data/removed</code> folder</span></label>
+      <label class="flex items-start gap-2.5 text-[15px]"><input type="checkbox" name="keep" checked class="mt-1"><span>Keep a copy of their data in the server's <code>data/removed</code> folder</span></label>
       <div class="flex justify-end gap-3"><button type="button" data-cancel class="btn-secondary">Cancel</button><button type="submit" class="btn-danger">Remove</button></div></form>`;
     let answer = null;
     box.querySelector('[data-cancel]').addEventListener('click', () => box.close());
@@ -349,8 +344,6 @@ $('player-limit').addEventListener('change', async (e) => {
   const d = await json('/api/players', { method: 'POST', body: { limit: Number(e.target.value) } });
   toast(d.ok ? 'Saved.' : (d.error || 'Couldn’t save that.'), !!d.ok);
 });
-
-
 
 loadUsers();
 

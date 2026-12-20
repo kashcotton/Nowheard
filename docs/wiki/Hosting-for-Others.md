@@ -2,7 +2,7 @@
 
 Hosted mode is for running Nowheard for people you don't know. If it's only you, or family and friends you trust, you don't need it: invite them from **Account** instead.
 
-> **Not ready for a public launch yet.** Accounts, limits, and network protection are in place. An admin overview, off-server backups, and load testing are still to come.
+> **Not ready for a public launch yet.** Accounts, limits, and network protection are in place. Off-server backups and load testing are still to come.
 
 ## What changes
 
@@ -35,4 +35,17 @@ Use a new, empty server for this. Don't turn it on for the Nowheard you already 
 
 ## Letting people in
 
-Under **Account → People**, choose who can create an account: nobody, people with an invite, or anyone. It starts with invites only.
+On the **Admin** page, under **People**, choose who can create an account: nobody, people with an invite, or anyone. It starts with invites only.
+
+## Running the server
+
+The **Admin** page is in the sidebar for admins.
+
+- **Health:** memory, processor, disk space, email, and whether music checks are running on time.
+- **People:** who has an account, when they joined, signed in, and last scrobbled, and how much storage they use. You can suspend, unsuspend, or delete an account, and send a password reset.
+- **Problems:** errors from the last 7 days, grouped.
+- **Alerts:** a message to ntfy or Discord when something needs attention.
+
+Suspending signs a person out, stops their scrobbling, and blocks their app keys. Their history is kept.
+
+The page never shows what anyone listens to. Errors are recorded without song names or addresses. Whoever runs the server can still read its files, so say so in your privacy policy.

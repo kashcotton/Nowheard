@@ -33,6 +33,7 @@ SENSITIVE_KEYS = frozenset(
         "webhook_token",
         "badge_token",
         "notify_webhook_url",
+        "service_alert_url",
         "plex_token",
         "jellyfin_api_key",
         "subsonic_password",

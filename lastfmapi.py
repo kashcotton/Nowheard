@@ -265,7 +265,7 @@ def _sign_in(username: str, password: str, auth: str) -> tuple[str, str]:
     ip = request.remote_addr or "unknown"
     if limiter.is_blocked(ip)[0]:
         raise Refused(29, "Too many tries. Wait a few minutes.", 429)
-    user = next((u for u in storage.list_users() if u["username"].lower() == username.strip().lower()), None)
+    user = next((u for u in storage.list_users() if u["username"].lower() == username.strip().lower() and not u["suspended"]), None)
     if user:
         key = _key_for(user["space"])
         if password and (_same(password, key) or storage.authenticate_user(user["username"], password)):
@@ -386,7 +386,7 @@ def build(let_in: Callable[[str], bool], methods: Methods) -> Blueprint:
         if abs(time.time() - _number(stamp)) > 3600:
             return lines("BADTIME")
         for user in storage.list_users():
-            if user["username"].lower() == args.get("u", "").strip().lower():
+            if user["username"].lower() == args.get("u", "").strip().lower() and not user["suspended"]:
                 key = _key_for(user["space"])
                 if _same(args.get("a", "").lower(), _md5(_md5(key) + stamp)):
                     base = request.host_url.rstrip("/")

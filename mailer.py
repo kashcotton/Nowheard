@@ -20,6 +20,7 @@ _waiting: queue.Queue = queue.Queue(maxsize=500)
 _lock = threading.Lock()
 _thread: threading.Thread | None = None
 TRIES = 4
+_last: dict[str, float] = {"sent": 0.0, "failed": 0.0}
 
 
 def _setting(name: str, default: str = "") -> str:
@@ -28,6 +29,10 @@ def _setting(name: str, default: str = "") -> str:
 
 def ready() -> bool:
     return bool(_setting("HOST") and _setting("FROM") and hosted.address())
+
+
+def state() -> dict[str, object]:
+    return {"ready": ready(), "waiting": _waiting.unfinished_tasks, "sent": int(_last["sent"]), "failed": int(_last["failed"]), "failing": _last["failed"] > _last["sent"]}
 
 
 def clean(address: str) -> str:
@@ -95,11 +100,13 @@ def _work() -> None:
         for turn in range(TRIES):
             try:
                 deliver(msg)
+                _last["sent"] = time.time()
                 break
             except smtplib.SMTPRecipientsRefused:
                 log.warning("An email address was refused.")
                 break
             except Exception as exc:
+                _last["failed"] = time.time()
                 log.warning("Couldn't send an email (try %d of %d): %s", turn + 1, TRIES, type(exc).__name__)
                 if turn + 1 < TRIES:
                     time.sleep(5 * 4**turn)

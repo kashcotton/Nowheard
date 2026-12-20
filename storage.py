@@ -337,6 +337,8 @@ def _separate_people() -> None:
         have = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
         if "email" not in have:
             conn.execute("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+        if "suspended" not in have:
+            conn.execute("ALTER TABLE users ADD COLUMN suspended TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(LOWER(email)) WHERE email != ''")
         if "space" in have:
             return
@@ -1920,6 +1922,10 @@ def ensure_default_admin(username: str, password: str) -> None:
             )
 
 
+class Suspended(ValueError):
+    pass
+
+
 def authenticate_user(username: str, password: str) -> Optional[dict[str, Any]]:
     clean = (username or "").strip()
     if not clean or not password:
@@ -1931,6 +1937,8 @@ def authenticate_user(username: str, password: str) -> Optional[dict[str, Any]]:
             security.waste_time(password)
         if not row or not security.verify_password(password, row["password_hash"]):
             return None
+        if row["suspended"]:
+            raise Suspended("This account is suspended.")
         conn.execute("UPDATE users SET last_login = ? WHERE id = ?", (utc_now(), row["id"]))
         return {
             "id": row["id"],
@@ -1944,7 +1952,7 @@ def authenticate_user(username: str, password: str) -> Optional[dict[str, Any]]:
 def get_user_by_id(user_id: int) -> Optional[dict[str, Any]]:
     with connect_main() as conn:
         row = conn.execute(
-            "SELECT id, username, role, session_version, created_at, last_login, space, email FROM users WHERE id = ?",
+            "SELECT id, username, role, session_version, created_at, last_login, space, email, suspended FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
     return dict(row) if row else None
@@ -1956,10 +1964,19 @@ def verify_user_password(user_id: int, password: str) -> bool:
     return bool(row and security.verify_password(password, row["password_hash"]))
 
 
+def set_suspended(user_id: int, on: bool) -> None:
+    with connect_main() as conn:
+        conn.execute("UPDATE users SET suspended = ?, session_version = session_version + 1 WHERE id = ? AND space != ''", (utc_now() if on else "", user_id))
+        if on:
+            conn.execute("DELETE FROM invites WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM email_links WHERE user_id = ?", (user_id,))
+    _forget_tokens()
+
+
 def list_users() -> list[dict[str, Any]]:
     with connect_main() as conn:
         rows = conn.execute(
-            "SELECT id, username, role, created_at, last_login, space, email FROM users ORDER BY id ASC"
+            "SELECT id, username, role, created_at, last_login, space, email, suspended FROM users ORDER BY id ASC"
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -2247,6 +2264,11 @@ def spaces() -> list[str]:
     return [people.MAIN] + [s for s in found if s]
 
 
+def working_spaces() -> list[str]:
+    with connect_main() as conn:
+        return [people.MAIN] + [r["space"] for r in conn.execute("SELECT space FROM users WHERE suspended = '' AND space != '' ORDER BY id")]
+
+
 def username_here() -> str:
     with connect_main() as conn:
         row = conn.execute("SELECT username FROM users WHERE space = ?", (people.current(),)).fetchone()
@@ -2282,7 +2304,7 @@ def space_for_token(provided: str, key: str) -> Optional[str]:
         known, turn = _tokens.get(key), _tokens_turn
     if known is None:
         known = {}
-        for space in spaces():
+        for space in working_spaces():
             token = _token_of(space, key)
             if token:
                 known.setdefault(_code_hash(token), space)

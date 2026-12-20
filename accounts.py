@@ -43,7 +43,7 @@ def _may_mail(to: str) -> bool:
 
 
 def send_reset(user: dict[str, Any]) -> bool:
-    if not user.get("email") or not mailer.ready() or not _may_mail(user["email"]):
+    if user.get("suspended") or not user.get("email") or not mailer.ready() or not _may_mail(user["email"]):
         return False
     code = storage.create_invite(user_id=user["id"], hours=1)["code"]
     mailer.send(

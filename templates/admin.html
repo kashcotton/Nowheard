@@ -1,0 +1,270 @@
+{% extends "base.html" %}
+{% block title %}Admin — {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="large-title">Admin</h1>
+    <p class="subhead mt-1">Run this server. You can't see anyone's music, history, or logins here.</p>
+  </div>
+
+  <section aria-labelledby="health-title" class="space-y-3">
+    <h2 id="health-title" class="sr-only">Server Health</h2>
+    <div id="warnings" role="status"></div>
+    <div id="health" class="grid grid-cols-2 lg:grid-cols-3 gap-3"></div>
+  </section>
+
+  <section class="panel p-5 sm:p-6 space-y-5">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="flex-1 min-w-[220px]">
+        <h2 class="text-[15px] font-semibold">People</h2>
+        <p id="totals" class="text-[13px] text-ink-2 mt-0.5">Loading…</p>
+      </div>
+      <button type="button" id="invite-btn" class="btn-accent">Invite Someone</button>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <label for="signups" class="flex-1 min-w-[200px] text-[13px] text-ink-2">Who can create an account</label>
+      <select id="signups" class="field !w-auto"><option value="closed">Nobody</option><option value="invite">People with an invite</option><option value="open">Anyone</option></select>
+    </div>
+    <div id="link-box" class="hidden rounded-xl bg-fill p-4 space-y-2.5" role="status">
+      <p id="link-text" class="text-[13px] text-ink-2"></p>
+      <div class="flex items-center gap-2">
+        <input id="link-value" type="text" readonly aria-label="Link to send" class="field font-mono text-xs">
+        <button type="button" id="link-copy" class="btn-secondary shrink-0">Copy</button>
+      </div>
+    </div>
+    <div id="invites-wrap" class="hidden">
+      <h3 class="text-[13px] font-semibold text-ink-2">Unused Invites</h3>
+      <div id="invites-list" class="divide-y divide-sep/[0.06]"></div>
+    </div>
+    <div class="flex flex-wrap gap-3">
+      <input id="search" type="search" class="field flex-1 min-w-[180px]" placeholder="Search by name or email" aria-label="Search people" autocomplete="off" spellcheck="false">
+      <select id="sort" class="field !w-auto" aria-label="Sort people"><option value="new">Newest</option><option value="size">Most Storage</option><option value="quiet">Least Active</option><option value="name">Name</option></select>
+    </div>
+    <div id="people" class="divide-y divide-sep/[0.06] border-t border-sep/[0.08]"></div>
+    <div class="text-center"><button type="button" id="more" class="btn-secondary hidden">Show More</button></div>
+  </section>
+
+  <section class="panel p-5 sm:p-6 space-y-4">
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <h2 class="text-[15px] font-semibold">Problems</h2>
+        <p class="text-[13px] text-ink-2 mt-0.5">The last 7 days, grouped. Song names and addresses are never recorded.</p>
+      </div>
+      <button type="button" id="clear" class="btn-secondary shrink-0 hidden">Clear</button>
+    </div>
+    <div id="problems" class="divide-y divide-sep/[0.06] border-t border-sep/[0.08]"></div>
+  </section>
+
+  <section class="panel p-5 sm:p-6 space-y-4">
+    <div>
+      <h2 class="text-[15px] font-semibold">Alerts</h2>
+      <p id="alerts-note" class="text-[13px] text-ink-2 mt-0.5">Get a message when the disk or memory is nearly full, emails stop, or music checks fall behind. At most one per problem every 12 hours.</p>
+    </div>
+    <form id="alerts" class="flex flex-wrap items-center gap-3">
+      <input id="address" type="url" required maxlength="500" class="field flex-1 min-w-[220px]" placeholder="ntfy topic or Discord webhook address" aria-label="Where to send alerts" autocomplete="off">
+      <button type="submit" class="btn-secondary">Turn On</button>
+      <button type="button" id="alerts-off" class="btn-secondary hidden">Turn Off</button>
+    </form>
+    <p id="alerts-msg" class="text-[13px] font-medium" role="status"></p>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const { esc, json, toast, ask } = NH;
+const STEP = 50;
+let people = [];
+let shown = STEP;
+
+const size = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${(bytes / 1024 ** 2).toFixed(bytes < 10 * 1024 ** 2 ? 1 : 0)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+const words = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const daysAgo = (days) => days < 30 ? words.format(-days, 'day') : days < 365 ? words.format(-Math.round(days / 30), 'month') : words.format(-Math.round(days / 365), 'year');
+const since = (ts) => {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  return s < 90 ? 'just now' : s < 3600 ? words.format(-Math.round(s / 60), 'minute') : s < 86400 ? words.format(-Math.round(s / 3600), 'hour') : daysAgo(Math.floor(s / 86400));
+};
+const lasted = (s) => s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? `${Math.round(s / 3600)} hours` : `${Math.floor(s / 86400)} days`;
+const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const when = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
+function tile(label, value, note, part, bad) {
+  const bar = part == null ? '' : `<div class="h-1.5 rounded-full bg-fill-2 overflow-hidden mt-2.5" aria-hidden="true"><div class="h-full rounded-full ${bad ? 'bg-red' : 'bg-ink-2'}" style="width:${Math.min(100, Math.max(1, part * 100)).toFixed(1)}%"></div></div>`;
+  return `<div class="surface p-4 min-w-0"><p class="text-[13px] text-ink-2">${esc(label)}</p><p class="text-[20px] font-semibold tracking-tight mt-0.5 ${bad ? 'text-red' : ''}">${esc(value)}</p><p class="text-[12px] text-ink-2 mt-0.5">${esc(note)}</p>${bar}</div>`;
+}
+
+async function loadHealth() {
+  let d;
+  try { d = await json('/api/admin/health'); } catch (e) { d = null; }
+  if (!d || !d.health) {
+    $('warnings').innerHTML = '<div class="panel px-5 py-4 text-[15px] font-medium text-red">The server didn\'t answer. Trying again soon.</div>';
+    return;
+  }
+  const h = d.health;
+  const bad = new Set(d.warnings.map((w) => w.id));
+  $('warnings').innerHTML = d.warnings.length
+    ? `<ul class="panel px-5 py-1 divide-y divide-sep/[0.06]">${d.warnings.map((w) => `<li class="py-3 flex items-start gap-3 text-[15px]"><span class="w-2 h-2 mt-[7px] rounded-full bg-red shrink-0" aria-hidden="true"></span><span>${esc(w.text)}</span></li>`).join('')}</ul>`
+    : '<div class="panel px-5 py-4 flex items-center gap-3 text-[15px]"><span class="w-2 h-2 rounded-full bg-green shrink-0" aria-hidden="true"></span>Everything looks fine.</div>';
+  const used = 1 - h.disk.free / h.disk.total;
+  const m = h.mail;
+  const checks = h.checks || {};
+  $('health').innerHTML = [
+    h.memory ? tile('Memory', size(h.memory.used), `of ${size(h.memory.total)}`, h.memory.used / h.memory.total, bad.has('memory')) : tile('Memory', 'Unknown', 'Only measured on Linux'),
+    tile('Processor', `${Math.round(h.load / h.cores * 100)}%`, `average over 5 min, ${h.cores} cores`, h.load / h.cores, bad.has('load')),
+    tile('Disk Space', `${size(h.disk.free)} free`, `of ${size(h.disk.total)}`, used, bad.has('disk')),
+    tile('Music Checks', !checks.ran && !checks.waiting ? 'None yet' : checks.slowest < 5 ? 'On time' : `${Math.round(checks.slowest)}s late`, `${NH.number(checks.ran || 0)} in the last 10 min`, null, bad.has('checks')),
+    tile('Email', !m.ready ? 'Not set up' : m.failing ? 'Failing' : m.sent ? 'Working' : 'Ready', m.waiting ? `${m.waiting} waiting` : m.failing ? `Last failed ${since(m.failed)}` : m.sent ? `Last sent ${since(m.sent)}` : 'None sent since it started', null, !m.ready || m.failing),
+    tile('Running For', lasted(h.up), 'since the last restart'),
+  ].join('');
+}
+
+const SORTS = {
+  new: (a, b) => String(b.joined).localeCompare(String(a.joined)),
+  size: (a, b) => b.size - a.size,
+  quiet: (a, b) => (b.heard_days ?? 1e6) - (a.heard_days ?? 1e6),
+  name: (a, b) => a.username.localeCompare(b.username, undefined, { sensitivity: 'base' }),
+};
+
+function drawPeople() {
+  const q = $('search').value.trim().toLowerCase();
+  const rows = people.filter((u) => !q || u.username.toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q)).sort(SORTS[$('sort').value]);
+  $('people').innerHTML = rows.slice(0, shown).map((u) => `
+    <div class="py-3.5 flex items-center justify-between gap-3" data-person="${u.id}">
+      <div class="min-w-0">
+        <p class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="text-[15px] font-semibold truncate max-w-full">${esc(u.username)}</span>
+          ${u.role === 'admin' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent">Admin</span>' : ''}
+          ${u.suspended ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-red/15 text-red">Suspended</span>' : ''}
+          ${u.you ? '<span class="text-[13px] text-ink-2">You</span>' : ''}</p>
+        ${u.email ? `<p class="text-[13px] text-ink-2 truncate">${esc(u.email)}</p>` : ''}
+        <p class="text-[12px] text-ink-2 mt-0.5">Joined ${day(u.joined)} · ${u.signed_in ? 'Signed in ' + since(Date.parse(u.signed_in) / 1000) : 'Never signed in'} · ${u.heard_days == null ? 'No scrobbles' : 'Last scrobble ' + daysAgo(u.heard_days)} · ${size(u.size)}</p>
+      </div>
+      ${u.you ? '' : `<button type="button" data-manage class="btn-secondary !py-1 !px-3 !text-xs shrink-0" aria-label="Manage ${esc(u.username)}">Manage</button>`}
+    </div>`).join('') || `<p class="py-6 text-center text-[13px] text-ink-2">${q ? 'Nobody matches that.' : 'Nobody yet.'}</p>`;
+  $('more').classList.toggle('hidden', rows.length <= shown);
+}
+
+async function loadPeople() {
+  const d = await json('/api/admin/people');
+  if (!d.items) return;
+  people = d.items;
+  const t = d.totals;
+  $('totals').textContent = `${t.accounts} of ${t.most} accounts, ${t.new} new this week. ${t.active} scrobbled this week. ${size(t.size)} stored.${t.suspended ? ` ${t.suspended} suspended.` : ''}`;
+  $('signups').value = d.signups.mode;
+  const invites = d.invites || [];
+  $('invites-wrap').classList.toggle('hidden', !invites.length);
+  $('invites-list').innerHTML = invites.map((i) => `
+    <div class="py-2.5 flex items-center justify-between gap-3 text-[13px]">
+      <span class="text-ink-2">${i.role === 'admin' ? 'Admin invite' : 'Invite'}, works until ${when(i.expires_at)}</span>
+      <button type="button" data-cancel-invite="${esc(i.id)}" class="btn-secondary !py-1 !px-3 !text-xs">Cancel</button>
+    </div>`).join('');
+  drawPeople();
+}
+
+async function loadProblems() {
+  const d = await json('/api/admin/problems');
+  const rows = d.items || [];
+  $('clear').classList.toggle('hidden', !rows.length);
+  $('problems').innerHTML = rows.map((p) => `
+    <div class="py-3 flex items-start gap-3">
+      <span class="w-2 h-2 mt-[7px] rounded-full ${p.bad ? 'bg-red' : 'bg-ink-3'} shrink-0" title="${p.bad ? 'Error' : 'Warning'}"></span>
+      <div class="min-w-0"><p class="text-[15px] break-words">${esc(p.what)}</p>
+      <p class="text-[12px] text-ink-2 mt-0.5">${NH.number(p.count)} ${p.count === 1 ? 'time' : 'times'}${p.people ? `, ${p.people} ${p.people === 1 ? 'person' : 'people'}` : ''} · Last ${since(p.last_at)}</p></div>
+    </div>`).join('') || '<p class="py-6 text-center text-[13px] text-ink-2">No problems in the last 7 days.</p>';
+}
+
+async function send(url, options, done) {
+  const d = await json(url, options).catch(() => ({}));
+  toast(d.ok ? done : (d.error || 'Something went wrong. Try again.'), !!d.ok);
+  if (d.ok) await loadPeople();
+  return d;
+}
+
+const ACTIONS = {
+  async suspend(u) {
+    if (!u.suspended && !await ask({ title: `Suspend ${u.username}?`, text: 'They\'re signed out everywhere and nothing new is scrobbled for them. Their history is kept, and you can undo this.', action: 'Suspend', danger: true })) return;
+    await send(`/api/admin/people/${u.id}/suspend`, { method: 'POST', body: { on: !u.suspended } }, u.suspended ? `${u.username} can sign in again.` : `${u.username} is suspended.`);
+  },
+  async reset(u) { await send(`/api/users/${u.id}/reset`, { method: 'POST' }, `Sent ${u.username} a link to choose a new password.`); },
+  async role(u) {
+    if (u.role !== 'admin' && !await ask({ title: `Make ${u.username} an Admin?`, text: 'Admins can open this page, and suspend or delete other people.', action: 'Make Admin' })) return;
+    await send(`/api/users/${u.id}/role`, { method: 'POST', body: { role: u.role === 'admin' ? 'user' : 'admin' } }, 'Saved.');
+  },
+  async remove(u) {
+    if (!await ask({ title: `Delete ${u.username}?`, text: 'Their account, history, and saved logins are deleted from this server. This can\'t be undone.', action: 'Delete', danger: true })) return;
+    await send(`/api/users/${u.id}`, { method: 'DELETE' }, `${u.username} was deleted.`);
+  },
+};
+
+function manage(u) {
+  const box = document.createElement('dialog');
+  box.className = 'ask';
+  box.setAttribute('aria-labelledby', 'manage-title');
+  const rows = [u.suspended || u.main ? null : ['reset', 'Send a Password Reset'], u.main || u.suspended ? null : ['role', u.role === 'admin' ? 'Remove Admin' : 'Make Admin'], u.main ? null : ['suspend', u.suspended ? 'Unsuspend' : 'Suspend'], u.main ? null : ['remove', 'Delete Account']].filter(Boolean);
+  box.innerHTML = `<div class="p-6 space-y-4"><div><h2 id="manage-title" class="text-[19px] font-semibold break-words">${esc(u.username)}</h2>${u.email ? `<p class="mt-0.5 text-[13px] text-ink-2 break-words">${esc(u.email)}</p>` : ''}</div>
+    ${rows.length ? `<div class="space-y-2">${rows.map(([key, label]) => `<button type="button" data-do="${key}" class="btn-secondary w-full ${key === 'remove' ? '!text-red' : ''}">${label}</button>`).join('')}</div>` : '<p class="text-[15px] text-ink-2">This is the server\'s main account, so it can\'t be changed here.</p>'}
+    <div class="flex justify-end"><button type="button" data-close-box class="btn-plain">Done</button></div></div>`;
+  box.addEventListener('click', (e) => {
+    if (e.target === box || e.target.closest('[data-close-box]')) return box.close();
+    const key = e.target.closest('[data-do]')?.dataset.do;
+    if (!key) return undefined;
+    box.close();
+    return ACTIONS[key](u);
+  });
+  box.addEventListener('close', () => { box.remove(); });
+  document.body.appendChild(box);
+  box.showModal();
+}
+
+$('people').addEventListener('click', (e) => {
+  if (!e.target.closest('[data-manage]')) return;
+  manage(people.find((u) => u.id === Number(e.target.closest('[data-person]').dataset.person)));
+});
+$('search').addEventListener('input', () => { shown = STEP; drawPeople(); });
+$('sort').addEventListener('change', () => { shown = STEP; drawPeople(); });
+$('more').addEventListener('click', () => { shown += STEP; drawPeople(); });
+$('signups').addEventListener('change', async (e) => { await send('/api/hosted/signups', { method: 'POST', body: { mode: e.target.value } }, 'Saved.'); });
+$('invite-btn').addEventListener('click', async () => {
+  const d = await json('/api/invites', { method: 'POST', body: { role: 'user' } });
+  if (!d.ok) return toast(d.error || 'Couldn’t make a link.', false);
+  $('link-text').textContent = `Send this link to one person. It works once, until ${when(d.expires_at)}. They choose their own username and password.`;
+  $('link-value').value = location.origin + d.link;
+  $('link-box').classList.remove('hidden');
+  $('link-value').focus();
+  $('link-value').select();
+  return loadPeople();
+});
+$('link-copy').addEventListener('click', async () => {
+  $('link-value').select();
+  try { await navigator.clipboard.writeText($('link-value').value); } catch (e) { document.execCommand('copy'); }
+  toast('Copied.');
+});
+$('invites-list').addEventListener('click', async (e) => {
+  const id = e.target.closest('[data-cancel-invite]')?.dataset.cancelInvite;
+  if (!id) return;
+  await json('/api/invites/' + id, { method: 'DELETE' });
+  $('link-box').classList.add('hidden');
+  loadPeople();
+});
+$('clear').addEventListener('click', async () => { await json('/api/admin/problems', { method: 'DELETE' }); loadProblems(); });
+
+function drawAlerts(on) {
+  $('address').placeholder = on ? 'On. Enter a new address to change it.' : 'ntfy topic or Discord webhook address';
+  $('alerts-off').classList.toggle('hidden', !on);
+  $('alerts').querySelector('[type=submit]').textContent = on ? 'Change' : 'Turn On';
+}
+async function saveAlerts(address) {
+  const d = await json('/api/admin/alerts', { method: 'POST', body: { address } }).catch(() => ({}));
+  $('alerts-msg').textContent = !d.ok ? d.error || 'Something went wrong. Try again.' : d.on ? 'Alerts are on. A test message was sent.' : 'Alerts are off.';
+  $('alerts-msg').className = 'text-[13px] font-medium ' + (d.ok ? 'text-green' : 'text-red');
+  if (d.ok) { $('address').value = ''; drawAlerts(d.on); }
+}
+$('alerts').addEventListener('submit', (e) => { e.preventDefault(); saveAlerts($('address').value.trim()); });
+$('alerts-off').addEventListener('click', () => saveAlerts(''));
+
+loadHealth();
+loadPeople();
+loadProblems();
+json('/api/admin/alerts').then((d) => drawAlerts(d.on));
+setInterval(() => { if (!document.hidden) { loadHealth(); loadProblems(); } }, 30000);
+</script>
+{% endblock %}

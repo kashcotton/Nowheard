@@ -2126,6 +2126,16 @@ def lookup_itunes_artwork(artist: str, track: str) -> str:
     return lookup_itunes_track(artist, track).get("artwork", "")
 
 
+def post_alert(url: str, service: str, message: str, text: str) -> None:
+    if "discord.com/api/webhooks" in url:
+        r = requests.post(url, json={"content": text}, timeout=8)
+    elif "ntfy.sh" in url or "/ntfy" in url:
+        r = requests.post(url, data=text.encode("utf-8"), headers={"Title": "Nowheard Alert"}, timeout=8)
+    else:
+        r = requests.post(url, json={"service": service, "message": message, "text": text}, timeout=8)
+    r.raise_for_status()
+
+
 def send_expiry_alert(webhook_url: str, service: str, message: str) -> None:
     url = (webhook_url or "").strip()
     if not url:
@@ -2137,11 +2147,6 @@ def send_expiry_alert(webhook_url: str, service: str, message: str) -> None:
     _ALERT_COOLDOWN[(people.current(), service)] = now
     text = f"Nowheard: {service} token needs attention — {message}"
     try:
-        if "discord.com/api/webhooks" in url:
-            requests.post(url, json={"content": text}, timeout=8)
-        elif "ntfy.sh" in url or "/ntfy" in url:
-            requests.post(url, data=text.encode("utf-8"), headers={"Title": "Nowheard Alert"}, timeout=8)
-        else:
-            requests.post(url, json={"service": service, "message": message, "text": text}, timeout=8)
+        post_alert(url, service, message, text)
     except Exception as exc:
         log.warning("Alert webhook failed: %s", exc)

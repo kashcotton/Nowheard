@@ -40,6 +40,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import accounts
+import admin
 import discord_rpc
 import backups
 import hosted
@@ -51,6 +52,7 @@ import people
 import services
 import transfer
 import transferfiles
+import watch
 import pipeline
 import security
 import sources
@@ -113,6 +115,7 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logging.getLogger().addHandler(MemoryLogHandler())
+logging.getLogger().addHandler(watch.ProblemHandler())
 log = logging.getLogger("nowheard")
 
 app = Flask(__name__)
@@ -339,7 +342,7 @@ def load_user_and_check_csrf():
     uid = session.get("user_id")
     if uid is not None:
         user = storage.get_user_by_id(int(uid))
-        if user and user["session_version"] == session.get("session_version"):
+        if user and user["session_version"] == session.get("session_version") and not user["suspended"]:
             g.user = user
         else:
             session.clear()
@@ -533,7 +536,10 @@ def login():
             return render_template("login.html", error=error, first_run=True, setup_code=setup_code, username=u.strip()), 400
         if hosted.on() and not hosted.sign_ins.take(f"name:{u.strip().lower()[:100]}"):
             return render_template("login.html", error="Too many failed attempts. Try again in 15 minutes.", first_run=False, setup_code=""), 429
-        user = storage.authenticate_user(u, p)
+        try:
+            user = storage.authenticate_user(u, p)
+        except storage.Suspended:
+            return render_template("login.html", error="This account is suspended. Contact the person who runs this server.", first_run=False, setup_code=""), 403
         if user:
             _login_limiter.clear(client_ip)
             after = str(session.get("after_login") or "")
@@ -556,6 +562,8 @@ def join_page(code: str):
         _login_limiter.record_failure(ip)
         return _error_page(404, "This Link Has Expired", "It was already used, or it's too old. Ask for a new one.")
     account = storage.get_user_by_id(invite["user_id"]) if invite["user_id"] else None
+    if account and account["suspended"]:
+        return _error_page(403, "Account Suspended", "Contact the person who runs this server.")
     name, email, error = (account or {}).get("username", ""), "", None
     if request.method == "POST":
         password = request.form.get("password", "")
@@ -995,6 +1003,8 @@ def api_user_reset_link(user_id: int):
     user = storage.get_user_by_id(user_id)
     if not user:
         return jsonify({"ok": False, "error": "That person doesn't exist."}), 404
+    if user["suspended"]:
+        return jsonify({"ok": False, "error": "This account is suspended. Unsuspend it first."}), 400
     if hosted.on():
         if accounts.send_reset(user):
             return jsonify({"ok": True, "sent": True})
@@ -1069,11 +1079,16 @@ def _forget_person(space: str) -> None:
         return
     if _schedule:
         _schedule.forget(space)
+    if hosted.on():
+        watch.forget(space)
     if _player_desk:
         _player_desk.forget(space)
     shutil.rmtree(spotify_worker.profile_folder(space), ignore_errors=True)
     with _state_cond:
         _state_cond.notify_all()
+
+
+app.register_blueprint(admin.build(admin_required, _stop_work, _poll_wakeup.set))
 
 
 @app.route("/api/users/<int:user_id>", methods=["DELETE"])
@@ -3985,6 +4000,8 @@ class PollSchedule:
         self._pool = ThreadPoolExecutor(max_workers=self.WORKERS * (4 if hosted.on() else 1), thread_name_prefix="poll")
         self._busy: dict[str, set[str]] = {}
         self._due: dict[tuple[str, str], float] = {}
+        self._queued: dict[tuple[str, str], float] = {}
+        self._minutes: dict[int, list[float]] = {}
         self._lock = threading.Lock()
 
     def _start(self, space: str, name: str, every: float, work, *args) -> None:
@@ -3994,10 +4011,12 @@ class PollSchedule:
                 return
             busy.add(name)
             self._due[(space, name)] = time.monotonic() + every
+            self._queued[(space, name)] = time.monotonic()
         inner = people.bound(work)
 
         def run() -> None:
             began = time.monotonic()
+            self._note(space, name, began)
             try:
                 inner(*args)
             except people.NotSignedIn:
@@ -4013,9 +4032,25 @@ class PollSchedule:
 
         self._pool.submit(run)
 
+    def _note(self, space: str, name: str, began: float) -> None:
+        with self._lock:
+            waited = began - self._queued.pop((space, name), began)
+            minute = self._minutes.setdefault(int(began // 60), [0, 0.0])
+            minute[0] += 1
+            minute[1] = max(minute[1], waited)
+            for old in [m for m in self._minutes if m < began // 60 - 10]:
+                self._minutes.pop(old)
+
+    def pace(self) -> dict:
+        now = time.monotonic()
+        with self._lock:
+            recent = [v for m, v in self._minutes.items() if m >= now // 60 - 10]
+            waiting = [now - t for t in self._queued.values()]
+        return {"ran": int(sum(v[0] for v in recent)), "slowest": round(max([v[1] for v in recent] + waiting, default=0.0), 1), "waiting": len(waiting)}
+
     def check(self) -> float:
         soonest = 10.0
-        for space in storage.spaces():
+        for space in storage.working_spaces():
             try:
                 with people.acting_as(space):
                     cfg = storage.get_all_config()
@@ -4044,6 +4079,8 @@ class PollSchedule:
             self._busy.pop(space, None)
             for key in [k for k in self._due if k[0] == space]:
                 self._due.pop(key)
+            for key in [k for k in self._queued if k[0] == space]:
+                self._queued.pop(key)
 
     def finish(self) -> None:
         self._pool.shutdown(wait=True)
@@ -4155,7 +4192,7 @@ class PlayerDesk:
 
     def check(self) -> None:
         limit = _player_limit()
-        everyone = storage.spaces()
+        everyone = storage.working_spaces()
         now = time.monotonic()
         wanting = []
         for space in everyone:
@@ -4375,7 +4412,7 @@ def _play_item(desk, player, item: dict, spotify_mode: str, full_track: bool, ta
 
 
 def _for_everyone(work, what: str) -> None:
-    for space in storage.spaces():
+    for space in storage.working_spaces():
         try:
             with people.acting_as(space):
                 work()
@@ -4424,7 +4461,9 @@ def start_background_workers() -> None:
         elif storage.user_count() == 0:
             log.info("Setup code: %s. Open Nowheard in your browser and enter it to create your account.", _setup_code())
         threading.Thread(target=source_poller_loop, daemon=True, name="poller").start()
-        if not hosted.on():
+        if hosted.on():
+            watch.start(lambda: _schedule.pace() if _schedule else {})
+        else:
             threading.Thread(target=player_desk_loop, daemon=True, name="players").start()
             threading.Thread(target=playlist_sync_loop, daemon=True, name="playlists").start()
         threading.Thread(target=transfer_sync_loop, daemon=True, name="transfer-sync").start()

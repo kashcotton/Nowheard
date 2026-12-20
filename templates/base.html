@@ -12,6 +12,7 @@
 {%- elif name == 'settings' -%}<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>
 {%- elif name == 'logs' -%}<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7.5 10l2.5 2-2.5 2M12.5 15h4"/>
 {%- elif name == 'account' -%}<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>
+{%- elif name == 'admin' -%}<path d="M12 3.5l7 2.6v5.2c0 4.4-2.9 7.6-7 9.2-4.1-1.6-7-4.8-7-9.2V6.1z"/><path d="M9 12l2.2 2.2L15.2 10"/>
 {%- elif name == 'setup' -%}<path d="M5 19L15 9M14 5l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM19 12l.6 1.4L21 14l-1.4.6L19 16l-.6-1.4L17 14l1.4-.6z"/>
 {%- elif name == 'more' -%}<circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/>
 {%- elif name == 'signout' -%}<path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4M10 16l-4-4 4-4M6 12h10"/>
@@ -22,6 +23,7 @@
 {%- set nav_library = [('library', '/library', 'Library', 'library'), ('charts', '/charts', 'Charts', 'charts'), ('blends', '/blends', 'Playlists & Blends', 'playlists'), ('transfer', '/transfer', 'Transfer', 'transfer')] -%}
 {%- if hosted -%}{%- set nav_library = nav_library | rejectattr(0, "equalto", "blends") | list -%}{%- endif -%}
 {%- set nav_manage = [('pipeline', '/pipeline', 'Connections', 'connections'), ('setup', '/setup', 'Setup Guide', 'setup'), ('settings', '/settings', 'Settings', 'settings'), ('logs', '/logs', 'Logs', 'logs'), ('account', '/account', 'Account', 'account')] -%}
+{%- if hosted and current_user and current_user.role == 'admin' -%}{%- set nav_manage = nav_manage + [('admin', '/admin', 'Admin', 'admin')] -%}{%- endif -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
