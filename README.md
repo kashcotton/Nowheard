@@ -30,7 +30,7 @@ curl -fsSL https://nowheard.pages.dev/install.sh | sh
 ---
 
 > [!WARNING]
-> **Use at your own risk.** Nowheard is provided strictly for personal, educational, and self-hosted use. The maintainers and contributors are **not responsible** for your Spotify, Apple Music, Last.fm, ListenBrainz, Discord, Instagram, or any other connected platform accounts — including any warnings, session revocations, rate limits, restrictions, suspensions, bans, or unintended changes to your listening history, scrobbles, or playlists. Automated web playback and session-cookie usage may conflict with third-party Terms of Service; you assume full responsibility for how you configure and run this software.
+> **Use at your own risk.** Nowheard comes with no warranty. The maintainers and contributors are **not responsible** for your Spotify, Apple Music, Last.fm, ListenBrainz, Discord, Instagram, or any other connected platform accounts — including any warnings, session revocations, rate limits, restrictions, suspensions, bans, or unintended changes to your listening history, scrobbles, or playlists. Automated web playback and session-cookie usage may conflict with third-party Terms of Service; you assume full responsibility for how you configure and run this software.
 
 ## Why Nowheard?
 
@@ -375,7 +375,7 @@ Want to help? Read the [contributing guide](CONTRIBUTING.md).
 
 ## Legal & Disclaimers
 
-- **Independent Open-Source Project:** Nowheard is an independent, community-maintained open-source software project developed by individual contributors, not a commercial entity or incorporated company.
+- **Independent Open-Source Project:** Nowheard is an independent, community-maintained open-source software project. Anyone can host it themselves for free. A paid hosted version may be offered separately.
 - **No Affiliation & Trademarks:** Nowheard is **not affiliated with, endorsed by, sponsored by, or officially connected with** Apple Inc. (Apple Music, MusicKit), Spotify AB (Spotify, Spotify Blend), Last.fm Ltd., MetaBrainz Foundation (ListenBrainz), Discord Inc., Meta Platforms, Inc. (Instagram), Tunesimo, Google LLC (YouTube Music, Chrome, Widevine), Tidal, Qobuz, SoundCloud, Plex Inc. (Plex, Plexamp), Jellyfin, Navidrome, Subsonic, Maloja, Koito, WebScrobbler, Deezer, Bandcamp, Amazon Music, Cloudflare, Inc., or uBlock Origin. All product names, trademarks, service marks, and logos are the property of their respective owners and are referenced strictly for identification and interoperability purposes.
 - **Third-Party Terms & User Responsibility:** Nowheard interacts with third-party platforms, media servers, and web interfaces using credentials that you supply. You are solely responsible for how you deploy and operate this software, for safeguarding your own credentials and encryption keys (`NOWHEARD_ENCRYPTION_KEY`, `sp_dc`, `Music-User-Token`, `.p8` keys, media server tokens, and API keys), and for ensuring your usage complies with the applicable Terms of Service and Acceptable Use Policies of each connected service.
 - **Privacy & Local Storage:** Nowheard is self-hosted by design. All listening history, queues, metadata rules, user accounts, and encrypted credentials remain exclusively on your own hardware. The optional public auth portal at `nowheard.pages.dev` only serves signed MusicKit Developer JWTs and passes your Music User Token back to your browser via a client-side URL fragment (`#apple_user_token=...`); it does not log, store, or transmit your listening history, Spotify cookies, or media server tokens.
