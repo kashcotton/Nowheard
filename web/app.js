@@ -2,8 +2,10 @@
   const SOURCE_NAMES = {
     apple_music: 'Apple Music', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', plex: 'Plex', jellyfin: 'Jellyfin',
     subsonic: 'Navidrome', webscrobbler: 'Web Scrobbler', webhook: 'Shortcut', endpoint: 'Connected App',
-    spotify: 'Spotify', maloja: 'Maloja', import: 'Imported', resend: 'Resent', shortcut: 'Shortcut', dlq: 'Retry',
+    spotify: 'Spotify', ytmusic: 'YouTube Music', navidrome: 'Navidrome', web: 'Web Players', maloja: 'Maloja', import: 'Imported', resend: 'Resent', shortcut: 'Shortcut', dlq: 'Retry',
   };
+
+  const WEB_NAMES = { spotify: 'Spotify', soundcloud: 'SoundCloud', apple: 'Apple Music', tidal: 'TIDAL', deezer: 'Deezer', bandcamp: 'Bandcamp', youtube: 'YouTube' };
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -11,7 +13,8 @@
     const raw = String(src || '');
     const [base, sub] = raw.split(':');
     if (base === 'import') return 'Imported from ' + (SOURCE_NAMES[sub] || sub || 'history');
-    if (base === 'endpoint' && sub) return sub.charAt(0).toUpperCase() + sub.slice(1);
+    if (base === 'web' && sub) return (WEB_NAMES[sub] || 'Web Player') + ' (Web)';
+    if (base === 'endpoint' && sub) return SOURCE_NAMES[sub] || sub.charAt(0).toUpperCase() + sub.slice(1);
     if (base === 'webscrobbler' && sub) return sub.charAt(0).toUpperCase() + sub.slice(1) + ' (Web)';
     return SOURCE_NAMES[base] || (base ? base.charAt(0).toUpperCase() + base.slice(1) : 'Unknown');
   };

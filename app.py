@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
@@ -49,6 +50,7 @@ import netguard
 import people
 import services
 import transfer
+import transferfiles
 import pipeline
 import security
 import sources
@@ -155,7 +157,7 @@ def _new_player() -> spotify_worker.SpotifyPlayer:
 
 _spotify_player = people.each(_new_player)
 transfer.setup(lambda: services.build(_spotify_player._get_current_object(), _apple_client._get_current_object()))
-_ytmusic_listener = people.each(lambda: ytlisten.Listener(transfer.service("ytmusic")))
+_ytmusic_listener = people.each(lambda: ytlisten.Listener(None if hosted.on() else transfer.service("ytmusic")))
 _spotify_listener = people.each(spotlisten.Listener)
 _play_tracker = people.each(pipeline.PlayTracker)
 
@@ -288,7 +290,7 @@ def inject_security_context():
     }
 
 
-_TOKEN_INGEST_PATHS = frozenset({"/1/submit-listens", "/apis/listenbrainz/1/submit-listens", *lastfmapi.PATHS})
+_TOKEN_INGEST_PATHS = frozenset({"/api/extension/ytmusic", "/api/extension/web", "/api/extension/leave", "/1/submit-listens", "/apis/listenbrainz/1/submit-listens", *lastfmapi.PATHS})
 
 
 def _too_busy():
@@ -1159,6 +1161,7 @@ _SOURCE_LABELS = {
     "subsonic": "Navidrome",
     "webscrobbler": "Web Scrobbler",
     "ytmusic": "YouTube Music",
+    "web": "Web Players",
     "spotify": "Spotify",
     "maloja": "Maloja",
 }
@@ -1166,6 +1169,8 @@ _SOURCE_LABELS = {
 
 def _source_label(source: str) -> str:
     base, _, sub = (source or "").lower().partition(":")
+    if base == "web":
+        return _WEB_SITES.get(sub, "Web Players")
     if base in ("import", "endpoint"):
         return _SOURCE_LABELS.get(sub) or sub.capitalize() or APP_NAME
     return _SOURCE_LABELS.get(base, APP_NAME)
@@ -2219,7 +2224,9 @@ def api_webhook_plex():
 def api_webhook_jellyfin():
     if not _verify_webhook_token():
         return jsonify({"error": "unauthorized"}), 401
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True, force=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "invalid payload"}), 400
     cfg = storage.get_all_config()
     st = _jellyfin_client.parse_webhook(payload, user_filter=cfg.get("jellyfin_user", ""))
     if not st:
@@ -2957,6 +2964,11 @@ def _shared_state() -> dict:
     }
 
 
+def _last_received() -> dict[str, str]:
+    stats = storage.list_endpoint_stats()
+    return {name: str(stats.get(f"source:{source}", {}).get("last_event") or "") for name, source in (("plex", "plex"), ("jellyfin", "jellyfin"), ("apps", "endpoint"))}
+
+
 @app.route("/api/setup/state")
 @login_required
 def api_setup_state():
@@ -2972,7 +2984,7 @@ def api_setup_state():
                 "plex": storage.has_plex_configured(cfg),
                 "jellyfin": storage.has_jellyfin_configured(cfg),
                 "subsonic": storage.has_subsonic_configured(cfg),
-                "ytmusic": storage.has_ytmusic_configured(cfg),
+                "ytmusic": storage.has_ytmusic_configured(cfg) or _reads_in_browser(),
                 "spotify": storage.has_spotify_listen_configured(cfg),
             },
             "clients": {
@@ -3003,6 +3015,8 @@ def api_setup_state():
             "health": health,
             "shared": _shared_state(),
             "hosted": hosted.on(),
+            "youtube_browser": _reads_in_browser(),
+            "received": _last_received(),
             "spotify_listen": {
                 "back": _spotify_back(),
                 "account": storage.get_config("spotify_listen_account"),
@@ -3129,7 +3143,150 @@ def api_ytmusic_scrobbling():
     return jsonify({"ok": True})
 
 
+def _reads_in_browser() -> bool:
+    return storage.get_config("ytmusic_reader") == "1"
+
+
+def _quiet_browser() -> str:
+    quiet = time.time() - _ytmusic_listener.last_read()
+    if quiet < 86400:
+        return ""
+    days = int(quiet // 86400)
+    return f"Your browser last checked in {days} {'day' if days == 1 else 'days'} ago. Open it to catch up."
+
+
+def _stop_reading_in_browser() -> None:
+    if _reads_in_browser():
+        _ytmusic_listener.forget()
+    storage.set_config("ytmusic_reader", "0")
+
+
+def _drop_extension() -> None:
+    _stop_reading_in_browser()
+    storage.set_config("extension_token", "")
+
+
+@app.route("/api/extension/connect", methods=["POST"])
+@login_required
+def api_extension_connect():
+    token = storage.get_config("extension_token")
+    if not token:
+        token = secrets.token_hex(24)
+        storage.set_config("extension_token", token)
+    return jsonify({"ok": True, "token": token, "address": request.host_url.rstrip("/"), "name": storage.username_here()})
+
+
+@app.route("/api/extension/disconnect", methods=["POST"])
+@login_required
+def api_extension_disconnect():
+    if (request.get_json(silent=True) or {}).get("only") == "ytmusic":
+        _stop_reading_in_browser()
+    else:
+        _drop_extension()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/extension/leave", methods=["POST"])
+def api_extension_leave():
+    if not _let_in(_provided_token(), "extension_token"):
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    if (request.get_json(silent=True) or {}).get("only") == "ytmusic":
+        _stop_reading_in_browser()
+    else:
+        _drop_extension()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/extension/ytmusic", methods=["POST"])
+def api_extension_ytmusic():
+    if not _let_in(_provided_token(), "extension_token"):
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    account = str(data.get("account") or "")
+    same = data.get("same") is True
+    if not re.fullmatch(r"[0-9a-f]{64}", account) or not (same or isinstance(data.get("songs"), list)):
+        return jsonify({"ok": False, "error": "account and songs are required"}), 400
+    if not _reads_in_browser():
+        if data.get("start") is not True:
+            return jsonify({"ok": False, "error": "off"}), 410
+        _ytmusic_listener.forget()
+        storage.set_config("ytmusic_scrobble", "0")
+        storage.set_config("ytmusic_reader", "1")
+        storage.record_endpoint_stat("source", "ytmusic", status="active", detail="Connected")
+        signal_restart()
+    cfg = storage.get_all_config()
+    results, play, show = _ytmusic_outlets(cfg)
+    midnight = data.get("midnight")
+    try:
+        kept, wait = _ytmusic_listener.receive(
+            f"browser:{account}", None if same else ytlisten.from_browser(data["songs"]), midnight if isinstance(midnight, int) else None,
+            data.get("switch") is True, cfg, play, show,
+        )
+    except ytlisten.OtherAccount:
+        return jsonify({"ok": False, "error": "other account"}), 409
+    storage.set_token_health("ytmusic", True, "Connected")
+    if results:
+        _after_dispatch(results)
+    return jsonify({"ok": True, "kept": kept, "next": round(wait), "added": sum(1 for r in results if r.get("play_id"))})
+
+
+_WEB_SITES = {"spotify": "Spotify", "soundcloud": "SoundCloud", "apple": "Apple Music", "tidal": "TIDAL", "deezer": "Deezer", "bandcamp": "Bandcamp", "youtube": "YouTube"}
+_SHORTEST_WEB_SONG = 35
+
+
+def _web_song(play: dict) -> Optional[sources.SourceTrack]:
+    def text(key: str, most: int = 300) -> str:
+        value = play.get(key)
+        return value.strip()[:most] if isinstance(value, str) else ""
+
+    def number(key: str) -> int:
+        value = play.get(key)
+        return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 2**40 else 0
+
+    site, track, artist, cover = text("site"), text("title"), text("artist"), text("cover", 600)
+    if site in ("youtube", "soundcloud"):
+        uploader = re.sub(r"(?:VEVO|\s+-\s+Topic)$", "", artist).strip()
+        artist, track = transferfiles.tidy(track, "", uploader)
+    seconds, now = number("seconds"), int(time.time())
+    if site not in _WEB_SITES or not track or not artist or 0 < seconds < _SHORTEST_WEB_SONG or seconds > 86400:
+        return None
+    started = number("started")
+    if not now - 14 * 86400 < started <= now + 60:
+        started = now
+    started = min(started, now)
+    return sources.SourceTrack(
+        track=track, artist=artist, album=text("album"), artwork=cover if cover.startswith("https://") else "", source=f"web:{site}",
+        dedupe_key=f"web:{started}:{artist.lower()}:{track.lower()}", duration=seconds, played_at=started,
+    )
+
+
+@app.route("/api/extension/web", methods=["POST"])
+def api_extension_web():
+    if not _let_in(_provided_token(), "extension_token"):
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    data = request.get_json(silent=True)
+    plays = data.get("plays") if isinstance(data, dict) else None
+    if not isinstance(plays, list) or len(plays) > 50:
+        return jsonify({"ok": False, "error": "plays are required"}), 400
+    cfg = storage.get_all_config()
+    results = []
+    for play in plays:
+        st = _web_song(play) if isinstance(play, dict) else None
+        if st is None:
+            continue
+        send = pipeline.now_playing if play.get("event") == "playing" else pipeline.scrobble
+        if send is pipeline.now_playing:
+            st = replace(st, position=float(max(0, time.time() - st.played_at)))
+        results.append(send(st, cfg, _lastfm_client, _listenbrainz_client, _maloja_client))
+    if results:
+        _after_dispatch(results)
+    return jsonify({"ok": True, "added": sum(1 for r in results if r.get("play_id")), "rule": pipeline.listen_rule(cfg)})
+
+
 def _ytmusic_scrobbling(on: bool) -> None:
+    if on:
+        _stop_reading_in_browser()
     if on and storage.get_config("ytmusic_scrobble") != "1":
         _ytmusic_listener.forget()
     _ytmusic_listener.wake()
@@ -3173,10 +3330,11 @@ def api_pipeline_overview():
             "id": "ytmusic",
             "name": "YouTube Music",
             "mode": "poll",
-            "configured": bool(cfg.get("ytmusic_cookie")),
-            "enabled": cfg.get("ytmusic_scrobble") == "1",
+            "configured": bool(cfg.get("ytmusic_cookie")) or _reads_in_browser(),
+            "enabled": cfg.get("ytmusic_scrobble") == "1" or _reads_in_browser(),
+            "browser": _reads_in_browser(),
             "stat": _stat("source", "ytmusic"),
-            "note": "" if youtube_health.get("ok", True) or not storage.has_ytmusic_configured(cfg) else youtube_health.get("message", ""),
+            "note": _quiet_browser() if _reads_in_browser() else "" if youtube_health.get("ok", True) or not storage.has_ytmusic_configured(cfg) else youtube_health.get("message", ""),
         },
         {
             "id": "plex",
@@ -3217,6 +3375,14 @@ def api_pipeline_overview():
             "configured": storage.has_listenbrainz_configured(cfg),
             "enabled": cfg.get("source_mode", "apple_music") in ("listenbrainz", "both", "all"),
             "stat": _stat("source", "listenbrainz"),
+        },
+        {
+            "id": "web",
+            "name": "Web Players",
+            "mode": "webhook",
+            "configured": bool(storage.get_config("extension_token") and _stat("source", "web")),
+            "enabled": True,
+            "stat": _stat("source", "web"),
         },
         {
             "id": "webscrobbler",
@@ -3269,7 +3435,7 @@ def api_pipeline_overview():
 
     return jsonify(
         {
-            "sources": [x for x in sources_list if not (hosted.on() and x["id"] == "ytmusic")],
+            "sources": sources_list,
             "clients": [x for x in clients_list if not (hosted.on() and x["id"] == "spotify")],
             "config": {
                 "plex_url": storage.own_value("plex_url") if not people.is_main() else cfg.get("plex_url", ""),
@@ -3707,7 +3873,7 @@ def _poll_subsonic(cfg: dict) -> int:
     return _feed_tracker("subsonic", items, cfg)
 
 
-def _poll_ytmusic(cfg: dict) -> int:
+def _ytmusic_outlets(cfg: dict):
     results: list[dict] = []
 
     def play(item: dict, start: int) -> None:
@@ -3719,6 +3885,11 @@ def _poll_ytmusic(cfg: dict) -> int:
             return
         results.append(pipeline.now_playing(ytlisten.track(item, start), cfg, _lastfm_client, _listenbrainz_client, _maloja_client))
 
+    return results, play, show
+
+
+def _poll_ytmusic(cfg: dict) -> int:
+    results, play, show = _ytmusic_outlets(cfg)
     try:
         checked = _ytmusic_listener.poll(cfg, play, show)
     except services.ServiceProblem as exc:

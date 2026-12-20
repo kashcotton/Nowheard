@@ -18,10 +18,12 @@ Configure under **Pipeline → Media Servers & Clients**:
 ### Jellyfin
 Configure under **Pipeline → Media Servers & Clients**:
 - **Direct Polling:** Enter your Jellyfin URL, API Key, optional username filter, and enable polling.
-- **Webhook:** Copy `/api/webhook/jellyfin?token=...` into the Jellyfin Webhook plugin.
+- **Webhook:** In the Jellyfin Webhook plugin, add a **Generic Destination** with `/api/webhook/jellyfin?token=...`. Tick **Playback Start**, **Playback Progress**, **Playback Stop**, **Songs**, and **Send All Properties**, and choose yourself under **User Filter**.
 
 ### Navidrome / Subsonic
 Works with Navidrome, Airsonic, Gonic, Ampache, and any Subsonic API 1.16.1 server using salted MD5 authentication (`getNowPlaying.view`). Enter URL, username, and password in **Pipeline**.
+
+Navidrome can also send plays by itself. Set `ND_LISTENBRAINZ_BASEURL` to your Nowheard address followed by `/1/`, restart Navidrome, then turn on **Scrobble to ListenBrainz** under **Personal** and paste your Nowheard token.
 
 ### Spotify
 1. Open [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) with a Spotify Premium account and create an app.

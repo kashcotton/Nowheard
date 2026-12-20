@@ -35,7 +35,7 @@
       <button onclick="saveIntegrations()" class="btn-primary text-xs">Save</button>
     </div>
 
-    <div class="self-only rounded-xl bg-fill border border-sep/[0.08] p-4 flex flex-wrap items-center justify-between gap-3">
+    <div class="rounded-xl bg-fill border border-sep/[0.08] p-4 flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
         <span class="text-sm font-semibold text-ink">YouTube Music</span>
         <p id="ytState" class="text-xs text-ink-2 mt-0.5"></p>
@@ -342,8 +342,10 @@ function copyText(id) {
   navigator.clipboard.writeText(txt).then(() => showToast('Copied.'));
 }
 
+let youtubeInBrowser = false;
+
 async function toggleYouTube(on) {
-  const d = await NH.json('/api/ytmusic/scrobbling', { method: 'POST', body: { on } });
+  const d = await NH.json(youtubeInBrowser && !on ? '/api/extension/disconnect' : '/api/ytmusic/scrobbling', { method: 'POST', body: { on, only: 'ytmusic' } });
   showToast(d.ok ? (on ? 'YouTube Music scrobbling is on.' : 'YouTube Music scrobbling is off.') : d.error, d.ok);
   loadOverview();
 }
@@ -417,10 +419,11 @@ async function loadOverview() {
   document.getElementById('spConnect').textContent = sp.configured ? 'Reconnect' : 'Connect';
   document.getElementById('spState').textContent = sp.note || (!sp.configured ? 'Scrobbles what you play in the Spotify app.' : sp.enabled ? 'Scrobbling what you play in the Spotify app.' : 'Connected, but not scrobbling.');
   const yt = d.sources.find((s) => s.id === 'ytmusic') || {};
+  youtubeInBrowser = !!yt.browser;
   document.getElementById('ytEnabled').checked = !!(yt.configured && yt.enabled);
   document.getElementById('ytEnabled').disabled = !yt.configured;
   document.getElementById('ytConnect').textContent = yt.configured ? 'Reconnect' : 'Connect';
-  document.getElementById('ytState').textContent = yt.note || (!yt.configured ? 'Scrobbles what you play on your phone, TV, and speakers.' : yt.enabled ? 'Scrobbling from every device on your account.' : 'Connected, but not scrobbling.');
+  document.getElementById('ytState').textContent = yt.note || (!yt.configured ? 'Scrobbles what you play on your phone, TV, and speakers.' : yt.browser ? 'Scrobbling through the extension in your browser.' : yt.enabled ? 'Scrobbling from every device on your account.' : 'Connected, but not scrobbling.');
   document.getElementById('plexUrl').value = d.config.plex_url || '';
   document.getElementById('plexUser').value = d.config.plex_user || '';
   document.getElementById('plexEnabled').checked = !!d.config.plex_enabled;

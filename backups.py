@@ -36,6 +36,7 @@ SERVICES = (
     ("notify_", "Alerts"),
     ("webhook_", "Webhook and app links"),
     ("badge_", "Live badge link"),
+    ("extension_", "Browser extension"),
 )
 
 
@@ -157,8 +158,10 @@ def _keep_accounts(conn: sqlite3.Connection) -> None:
 
 def _fresh_tokens() -> None:
     me = people.current()
-    for key in ("webhook_token", "badge_token"):
+    for key in storage.TOKEN_KEYS:
         mine = storage.get_config(key)
+        if not mine:
+            continue
         for space in storage.spaces():
             if space == me:
                 continue

@@ -2253,7 +2253,7 @@ def username_here() -> str:
     return row["username"] if row else ""
 
 
-TOKEN_KEYS = ("webhook_token", "badge_token")
+TOKEN_KEYS = ("webhook_token", "badge_token", "extension_token")
 _tokens: dict[str, dict[str, str]] = {}
 _tokens_lock = threading.Lock()
 _tokens_turn = 0

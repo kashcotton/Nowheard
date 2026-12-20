@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nowheard</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header><img src="icons/128.png" width="28" height="28" alt=""><h1>Nowheard</h1></header>
+
+<main id="start" hidden>
+  <p class="lead" id="start-text"></p>
+  <button id="connect" class="main" hidden>Connect</button>
+  <form id="paste">
+    <label for="code">Connection code</label>
+    <div class="line"><input id="code" autocomplete="off" spellcheck="false" placeholder="Paste from the Setup Guide"><button>Connect</button></div>
+  </form>
+  <p class="note">Nowheard reads your YouTube Music history in this browser and sends the songs, artists, albums, and days you played them to your Nowheard. You can add other web players next. Your sign-ins are never read or sent.</p>
+</main>
+
+<main id="on" hidden>
+  <div id="problem" class="problem" role="status" hidden><p id="problem-text"></p><p id="problem-detail"></p><button id="fix" hidden></button></div>
+  <div id="song" class="song" hidden><img id="cover" alt="" width="52" height="52"><div><span class="small">Latest on YouTube Music</span><b id="title"></b><span id="artist"></span></div></div>
+  <dl>
+    <div><dt>Sends to</dt><dd id="server"></dd></div>
+    <div><dt>Last check</dt><dd id="checked"></dd></div>
+    <div><dt>Songs sent</dt><dd id="sent"></dd></div>
+  </dl>
+  <section>
+    <h2>Scrobble</h2>
+    <div class="list" id="sites"></div>
+    <p class="note" id="site-note">Web players count while you listen in this browser. Reload a tab that's already open if its songs don't show up.</p>
+  </section>
+  <div class="line end"><button id="leave" class="plain">Disconnect</button><button id="check">Check Now</button></div>
+</main>
+
+<p id="error" class="error" role="alert" hidden></p>
+<script src="sites.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <meta name="csrf-token" content="demo-csrf-token">
+  <meta name="nowheard" content="1">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Nowheard">
@@ -329,7 +330,7 @@
       <div class="pt-3 border-t border-sep/[0.08] space-y-1.5">
         <label for="webhook-token" class="block text-xs font-medium text-ink-2">Token for shortcuts and scripts</label>
         <div class="flex items-center gap-2">
-          <input id="webhook-token" type="text" readonly value="33814429a31f7ed40c39a2c9a50632beb731848a" class="field font-mono text-xs">
+          <input id="webhook-token" type="text" readonly value="2b7c78274c30b0579bf895ade72c206c9fbb77d3" class="field font-mono text-xs">
           <button type="button" id="copy-webhook-btn" class="btn-secondary shrink-0">Copy</button>
         </div>
         <p class="text-xs text-ink-3">Use <code class="font-mono text-ink-2">Authorization: Bearer &lt;token&gt;</code> with <code class="font-mono text-ink-2">POST /api/scrobble</code> or <code class="font-mono text-ink-2">POST /api/convert</code>.</p>
@@ -578,7 +579,7 @@ $('copy-webhook-btn').addEventListener('click', async () => {
   setTimeout(() => $('copy-webhook-btn').textContent = 'Copy', 1500);
 });
 
-const badgeToken = '3f520b5e356dbd200d798fd00bd8844e7eeb1de4';
+const badgeToken = 'cdcfab56813684d1144cfd4be76c14079ad34211';
 if ($('badge-md') && badgeToken) {
   $('badge-md').value = '![Now Playing](' + location.origin + '/badge.svg?token=' + badgeToken + ')';
 }

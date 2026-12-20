@@ -1829,9 +1829,10 @@ class JellyfinSourceClient:
         uname = (payload.get("NotificationUsername") or payload.get("Username") or "").strip().lower()
         if allowed and uname not in allowed:
             return None
-        track = (payload.get("Name") or payload.get("Track") or "").strip()
-        artist = (payload.get("Artist") or payload.get("AlbumArtist") or "").strip()
-        album = (payload.get("Album") or "").strip()
+        track, artist, album = (
+            str(value or "").replace('\\"', '"').strip()
+            for value in (payload.get("Name") or payload.get("Track"), payload.get("Artist") or payload.get("AlbumArtist"), payload.get("Album"))
+        )
         if not track or not artist:
             return None
         item_id = str(payload.get("ItemId") or normalize_scrobble_key(artist, track))

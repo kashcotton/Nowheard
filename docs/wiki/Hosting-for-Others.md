@@ -7,9 +7,10 @@ Hosted mode is for running Nowheard for people you don't know. If it's only you,
 ## What changes
 
 - People sign up with an email address and confirm it before an account is created. They can reset their own password, download all their data, and delete their account.
-- Nowheard never connects to private network addresses, so nobody can use your server to look around your network. Plex, Jellyfin, Navidrome, and Maloja need an address that works from anywhere.
+- Nowheard never connects to private network addresses, so nobody can use your server to look around your network. Nowheard can only connect to Plex, Jellyfin, Navidrome, and Maloja at an address that works from anywhere. A Plex, Jellyfin, or Navidrome server that only works at home can send its plays out instead. The Setup Guide shows how, under **My server only works at home**. Plex needs Plex Pass for this.
 - Sign-ins, sign-ups, emails, requests, uploads, and storage all have limits.
 - Playing songs into Spotify, Blends, the YouTube Music sign-in, and restoring a backup are turned off. Only self-hosted servers have those.
+- YouTube Music works through the [browser extension](Browser-Extension.md), so nobody's Google sign-in is stored on your server.
 - Your own Spotify Client ID is never shared. People who want Spotify scrobbling add their own.
 
 ## Settings

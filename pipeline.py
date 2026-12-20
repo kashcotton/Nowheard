@@ -158,6 +158,10 @@ def _int_cfg(cfg: dict[str, str], key: str, default: int, lo: int, hi: int) -> i
         return default
 
 
+def listen_rule(cfg: dict[str, str]) -> dict[str, int]:
+    return {"percent": _int_cfg(cfg, "scrobble_percent", 50, 1, 100), "cap": _int_cfg(cfg, "scrobble_max_seconds", 240, 30, 3600)}
+
+
 def scrobble_threshold(duration: int, cfg: dict[str, str]) -> Optional[float]:
     pct = _int_cfg(cfg, "scrobble_percent", 50, 1, 100)
     cap = _int_cfg(cfg, "scrobble_max_seconds", 240, 30, 3600)
@@ -404,11 +408,16 @@ def same_song(a_title: str, a_artist: str, b_title: str, b_artist: str) -> bool:
     return matching.title_similarity(a_title, b_title) >= 0.85 and matching.artist_similarity(a_artist, [b_artist]) >= 0.7
 
 
+def _family(source: str) -> str:
+    base = (source or "").split(":")[0].lower()
+    return base if base in ("ytmusic", "web") else ""
+
+
 def _heard_elsewhere(item: sources.SourceTrack, ts: int) -> bool:
-    ours = _source_base(item) == "ytmusic"
+    ours = _family(item.source)
     window = max(90, min(240, int((item.duration or 200) * 0.6)))
     return any(
-        (p["source"].split(":")[0].lower() == "ytmusic") != ours and same_song(item.track, item.artist, p["track"], p["artist"])
+        _family(p["source"]) != ours and same_song(item.track, item.artist, p["track"], p["artist"])
         for p in storage.plays_between(ts - window, ts + window)
     )
 

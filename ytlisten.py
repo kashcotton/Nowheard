@@ -74,9 +74,12 @@ def _length(item: dict[str, Any]) -> int:
     return item["duration"] or USUAL_LENGTH
 
 
-def _bounds(item: dict[str, Any], since: float, now: float) -> tuple[float, float]:
+def _midnight(now: float) -> float:
     t = time.localtime(now)
-    midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+    return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+
+
+def _bounds(item: dict[str, Any], since: float, now: float, midnight: float) -> tuple[float, float]:
     day = item["day"].strip().lower()
     if day == "today":
         low, high = midnight, now
@@ -88,7 +91,8 @@ def _bounds(item: dict[str, Any], since: float, now: float) -> tuple[float, floa
     return (low, high) if high > low else (since, now)
 
 
-def place(items: list[dict[str, Any]], since: float, now: float, previous: Optional[dict[str, Any]], cfg: dict[str, str]) -> list[tuple[dict[str, Any], float, bool]]:
+def place(items: list[dict[str, Any]], since: float, now: float, previous: Optional[dict[str, Any]], cfg: dict[str, str], midnight: Optional[float] = None) -> list[tuple[dict[str, Any], float, bool]]:
+    midnight = _midnight(now) if midnight is None else midnight
     gap = max(0.0, now - since)
     expected = previous["start"] + _length(previous) if previous else 0.0
     if gap <= LIVE_GAP:
@@ -103,7 +107,7 @@ def place(items: list[dict[str, Any]], since: float, now: float, previous: Optio
         return out
     groups: list[tuple[tuple[float, float], list[dict[str, Any]]]] = []
     for item in items:
-        where = _bounds(item, since, now)
+        where = _bounds(item, since, now, midnight)
         if groups and groups[-1][0] == where:
             groups[-1][1].append(item)
         else:
@@ -128,6 +132,28 @@ def place(items: list[dict[str, Any]], since: float, now: float, previous: Optio
                 left -= need
         out.extend((item, low + (i + 0.5) * room / len(group), i in keep) for i, item in enumerate(group))
     return out
+
+
+class OtherAccount(Exception):
+    pass
+
+
+def from_browser(raw: Any) -> list[dict[str, Any]]:
+    def text(value: Any, most: int = 300) -> str:
+        return value[:most] if isinstance(value, str) else ""
+
+    rows = []
+    for r in raw[:KEEP] if isinstance(raw, list) else []:
+        if not isinstance(r, dict):
+            continue
+        artists = r.get("artists") if isinstance(r.get("artists"), list) else []
+        length = r.get("seconds")
+        rows.append(entry({
+            "videoId": text(r.get("id"), 40), "title": text(r.get("title")), "artists": [{"name": text(a)} for a in artists[:20]], "album": {"name": text(r.get("album"))},
+            "thumbnails": [{"url": text(r.get("cover"), 600)}], "duration_seconds": length if isinstance(length, int) and 0 <= length <= DAY else 0,
+            "videoType": text(r.get("kind"), 60), "played": text(r.get("day"), 60),
+        }))
+    return rows
 
 
 class Listener:
@@ -168,30 +194,70 @@ class Listener:
                 self._wait(now, 30)
                 raise
             self._failures = 0
-            state = self._read(now, account, [entry(r) for r in rows], cfg)
+            state = self._read(now, account, [entry(r) for r in rows], cfg, self._service.length)
             self._next = now + self._pause(state, now, cfg)
-            storage.set_source_state(SOURCE, json.dumps(state, separators=(",", ":")))
-            shown = state.get("show")
-            while state["due"]:
-                item = state["due"][0]
-                play(item, int(item["start"]))
-                state["due"].pop(0)
-                storage.set_source_state(SOURCE, json.dumps(state, separators=(",", ":")))
-            if shown:
-                show(shown, int(shown["start"]))
+            self._send(state, play, show)
             return True
+
+    @staticmethod
+    def _send(state: dict[str, Any], play: Callable[[dict[str, Any], int], Any], show: Callable[[dict[str, Any], int], Any]) -> None:
+        storage.set_source_state(SOURCE, json.dumps(state, separators=(",", ":")))
+        shown = state.get("show")
+        while state["due"]:
+            item = state["due"][0]
+            play(item, int(item["start"]))
+            state["due"].pop(0)
+            storage.set_source_state(SOURCE, json.dumps(state, separators=(",", ":")))
+        if shown:
+            show(shown, int(shown["start"]))
+
+    def receive(
+        self, account: str, items: Optional[list[dict[str, Any]]], midnight: Optional[float], switch: bool, cfg: dict[str, str],
+        play: Callable[[dict[str, Any], int], Any], show: Callable[[dict[str, Any], int], Any],
+    ) -> tuple[bool, float]:
+        with self._lock:
+            now = self._clock()
+            saved = self._state()
+            if saved.get("account", account) != account and not switch:
+                raise OtherAccount()
+            if items is None and not (saved.get("window") and saved["account"] == account):
+                return False, 0
+            if midnight is None or not 0 <= now - midnight <= DAY + 7200:
+                midnight = None
+            state = self._read(now, account, items, cfg, lambda ref: 0, midnight)
+            state["changed"] = state["changed"] or now
+            self._send(state, play, show)
+            kept = items is None or state["window"] == self._window(items)
+            pause = self._pause(state, now, cfg)
+            return kept, 240 if pause >= 90 and now - state["changed"] > 7200 else max(30, pause)
+
+    def last_read(self) -> float:
+        return float(self._state().get("at") or self._clock())
+
+    @staticmethod
+    def _state() -> dict[str, Any]:
+        try:
+            return json.loads(storage.get_source_state(SOURCE) or "{}")
+        except ValueError:
+            return {}
+
+    @staticmethod
+    def _window(items: list[dict[str, Any]]) -> list[list[Any]]:
+        return [[x["id"], _is_today(x)] for x in items[:KEEP]]
 
     def _wait(self, now: float, seconds: float) -> None:
         self._failures += 1
         self._next = now + min(1800, seconds * 2 ** min(5, self._failures - 1))
 
-    def _read(self, now: float, account: str, items: list[dict[str, Any]], cfg: dict[str, str]) -> dict[str, Any]:
-        try:
-            state = json.loads(storage.get_source_state(SOURCE) or "{}")
-        except ValueError:
-            state = {}
-        window = [[x["id"], _is_today(x)] for x in items[:KEEP]]
-        if "window" not in state or state["account"] != account:
+    def _read(
+        self, now: float, account: str, items: Optional[list[dict[str, Any]]], cfg: dict[str, str], length: Callable[[str], int], midnight: Optional[float] = None
+    ) -> dict[str, Any]:
+        state = self._state()
+        if items is None:
+            state["show"] = None
+            return self._settle(state, now, cfg)
+        window = self._window(items)
+        if not state.get("window") or state["account"] != account:
             return {"account": account, "window": window, "before": [], "at": now, "changed": 0, "now": None, "due": []}
         state["show"] = None
         current = state["now"]
@@ -207,8 +273,8 @@ class Listener:
             new = list(reversed(items[:fresh]))
             for item in new[-50:]:
                 if item["song"] and not item["duration"]:
-                    item["duration"] = self._service.length(item["id"])
-            placed = place(new, since, now, current, cfg)
+                    item["duration"] = length(item["id"])
+            placed = place(new, since, now, current, cfg, midnight)
             if current and not current["done"]:
                 self._finish(state, min(_length(current), placed[0][1] - current["start"]) + 5, cfg)
             for item, start, heard in placed[:-1]:
@@ -222,6 +288,9 @@ class Listener:
             state["changed"] = now
         if fresh or window[0][0] == state["window"][0][0]:
             state["window"] = window
+        return self._settle(state, now, cfg)
+
+    def _settle(self, state: dict[str, Any], now: float, cfg: dict[str, str]) -> dict[str, Any]:
         if state["now"] and not state["now"]["done"]:
             self._finish(state, now - state["now"]["start"], cfg)
         state["at"] = now

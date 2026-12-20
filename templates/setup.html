@@ -122,10 +122,10 @@ const SOURCES = [
   { id: 'jellyfin', name: 'Jellyfin', desc: 'Your Jellyfin server', color: '#7B5FE0', letter: 'J' },
   { id: 'subsonic', name: 'Navidrome', desc: 'Or any Subsonic server', color: '#0084FF', letter: 'N' },
   { id: 'apps', name: 'Other Apps', desc: 'Pano Scrobbler, Finale, Marvis, foobar2000…', color: '#636366', letter: '♪' },
-  { id: 'browser', name: 'Web Browser', desc: 'SoundCloud, TIDAL, Deezer…', color: '#30B0C7', letter: 'W' },
+  { id: 'browser', name: 'Web Browser', desc: 'Spotify, SoundCloud, TIDAL…', color: '#30B0C7', letter: 'W' },
   { id: 'lastfm', name: 'Last.fm', desc: 'Needs Last.fm Pro. ListenBrainz is free.', color: '#D51007', letter: 'fm' },
   { id: 'listenbrainz', name: 'ListenBrainz', desc: 'Copy what you already send there. Free.', color: '#353070', letter: 'LB' },
-].filter((s) => !({{ 'true' if hosted else 'false' }} && s.id === 'ytmusic'));
+];
 let state = null;
 const PUBLIC_NOTE = {% if hosted %}'<div class="row text-[14px] text-ink-2"><span>Nowheard connects over the internet, so your server needs an address that works away from home.</span></div>'{% else %}''{% endif %};
 let picked = new Set(JSON.parse(localStorage.getItem('nh_setup_sources') || '[]'));
@@ -175,6 +175,28 @@ function copyRow(label, value) {
   return `<div class="row"><span class="w-20 shrink-0 text-ink-2">${esc(label)}</span><code class="flex-1 min-w-0 truncate text-[13px] select-all">${esc(value)}</code><button type="button" class="btn-plain text-[14px]" data-copy="${esc(value)}">Copy</button></div>`;
 }
 
+function fromHome(kind) {
+  if (!state.hosted) return '';
+  const ep = state.endpoint;
+  const got = state.received[kind === 'subsonic' ? 'apps' : kind];
+  const steps = {
+    plex: ["This needs Plex Pass. If other people use your server, enter your Plex name under Connections so only your plays count.",
+      ['In Plex, open <b class="text-ink">Settings</b>, then <b class="text-ink">Webhooks</b>.', 'Add a webhook and paste this address.'], [['URL', `${ep.url}/api/webhook/plex?token=${ep.token}`]]],
+    jellyfin: ['', ['In Jellyfin, open <b class="text-ink">Dashboard</b>, then <b class="text-ink">Plugins</b>. Install <b class="text-ink">Webhook</b> and restart Jellyfin.',
+      'Open the plugin, add a <b class="text-ink">Generic Destination</b>, and paste this address.',
+      'Tick <b class="text-ink">Playback Start</b>, <b class="text-ink">Playback Progress</b>, <b class="text-ink">Playback Stop</b>, <b class="text-ink">Songs</b>, and <b class="text-ink">Send All Properties</b>.',
+      'Under <b class="text-ink">User Filter</b>, tick only yourself.'], [['URL', `${ep.url}/api/webhook/jellyfin?token=${ep.token}`]]],
+    subsonic: ['This works with Navidrome. Other Subsonic servers can do the same if they let you choose a ListenBrainz address.',
+      ['On your server, set <b class="text-ink">ND_LISTENBRAINZ_BASEURL</b> to this address and restart Navidrome.',
+        'In Navidrome, click your picture, choose <b class="text-ink">Personal</b>, turn on <b class="text-ink">Scrobble to ListenBrainz</b>, and paste this token.'], [['Address', `${ep.url}/1/`], ['Token', ep.token]]],
+  }[kind];
+  return `<div class="row text-[14px] text-ink-2"><details class="w-full"><summary class="cursor-pointer text-ink">My server only works at home</summary>
+      <div class="space-y-3 pt-3"><p>Your server can send its plays here instead. You don't have to open it to the internet or fill in the fields above.${steps[0] ? ' ' + steps[0] : ''}</p>
+      <ol class="pl-5 list-decimal space-y-1.5">${steps[1].map((x) => `<li>${x}</li>`).join('')}</ol>
+      <p class="text-[13px]">${got ? 'Last play received: ' + esc(got) : 'Nothing received yet. Play a song to check.'}</p></div>
+      <div class="pt-2">${steps[2].map(([label, value]) => copyRow(label, value)).join('')}</div></details></div>`;
+}
+
 function sharedHint(kind) {
   const s = state.shared && state.shared[kind];
   if (!s || !s.ready) return '';
@@ -202,16 +224,16 @@ function connectCard(s) {
     body = PUBLIC_NOTE + sharedHint('plex') + field('plex_url', 'Server', { value: v.plex_url, placeholder: {% if hosted %}'https://plex.example.com:32400'{% else %}'http://192.168.1.10:32400'{% endif %} })
       + field('plex_token', 'Token', { type: 'password', placeholder: ok ? 'Saved' : 'X-Plex-Token', mono: true })
       + `<div class="row text-[13px] text-ink-2"><span>Find your token: <a class="text-accent" href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Plex help article</a>.</span></div>`
-      + testBtn('plex');
+      + testBtn('plex') + fromHome('plex');
   } else if (s.id === 'jellyfin') {
     body = PUBLIC_NOTE + sharedHint('jellyfin') + field('jellyfin_url', 'Server', { value: v.jellyfin_url, placeholder: {% if hosted %}'https://jellyfin.example.com'{% else %}'http://192.168.1.10:8096'{% endif %} })
       + field('jellyfin_api_key', 'API Key', { type: 'password', placeholder: ok ? 'Saved' : 'Dashboard → API Keys', mono: true })
-      + testBtn('jellyfin');
+      + testBtn('jellyfin') + fromHome('jellyfin');
   } else if (s.id === 'subsonic') {
     body = PUBLIC_NOTE + field('subsonic_url', 'Server', { value: v.subsonic_url, placeholder: 'https://music.example.com' })
       + field('subsonic_user', 'Username', { value: v.subsonic_user })
       + field('subsonic_password', 'Password', { type: 'password', placeholder: ok ? 'Saved' : '' })
-      + testBtn('subsonic');
+      + testBtn('subsonic') + fromHome('subsonic');
   } else if (s.id === 'spotify') {
     const sp = state.spotify_listen || {};
     const steps = `<ol class="pl-5 list-decimal space-y-1.5">
@@ -226,7 +248,19 @@ function connectCard(s) {
       + (sp.shared_app ? '' : copyRow('Redirect', sp.back) + field('sp_client_id', 'Client ID', { placeholder: sp.has_app ? 'Saved' : '32 letters and numbers', mono: true }))
       + `<div class="row justify-end gap-3"><span id="msg-spotify" class="flex-1 text-[13px] text-ink-2">${ok && sp.account ? 'Signed in as ' + esc(sp.account) : ''}</span><button type="button" class="btn-accent" id="spotify-connect">${ok ? 'Reconnect' : 'Sign In'}</button></div>`;
   } else if (s.id === 'ytmusic') {
-    body = `<div class="row text-[14px] text-ink-2"><div class="space-y-3 w-full">
+    const reads = state.youtube_browser;
+    body = reads
+      ? `<div class="row text-[14px] text-ink-2"><div class="space-y-3 w-full"><p>The Nowheard extension is reading your YouTube Music history in your browser. Plays from your phone, TV, and speakers show up while that browser is open, and it catches up when you open it again.</p></div></div>
+        <div class="row justify-end"><button type="button" class="btn-plain text-red" id="yt-leave">Disconnect</button></div>`
+      : `<div class="row text-[14px] text-ink-2"><div class="space-y-3 w-full">
+        <p>The Nowheard browser extension reads your YouTube Music history on your own computer and sends only the songs. Your Google sign-in stays in your browser. Watch history has to be on in your Google account.</p>
+        <ol class="pl-5 list-decimal space-y-1.5">
+          <li><a class="text-accent" href="https://github.com/kashcotton/Nowheard/blob/main/docs/wiki/Browser-Extension.md" target="_blank" rel="noopener">Install the extension</a> in Chrome, Edge, or Firefox.</li>
+          <li>Open <a class="text-accent" href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com</a> in that browser and check you're signed in.</li>
+          <li>Come back to this page, click the Nowheard icon in your browser's toolbar, and choose <b class="text-ink">Connect</b>.</li>
+        </ol></div></div>
+        <div class="row justify-end gap-3"><span id="msg-yt-code" class="flex-1 text-[13px] text-ink-2">If the extension can't see this page, paste a code instead.</span><button type="button" class="btn-plain" id="yt-code">Copy Code</button></div>`
+      {% if not hosted %}+ `<div class="row text-[14px] text-ink-2"><details class="w-full" ${ok ? 'open' : ''}><summary class="cursor-pointer text-ink">Connect without the extension</summary><div class="space-y-3 w-full pt-3">
         <p>YouTube Music has no sign-in for other apps, so you copy yours from a computer browser. Watch history has to be on in your Google account.</p>
         <ol class="pl-5 list-decimal space-y-1.5">
           <li>Open <a class="text-accent" href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com</a> in Chrome or Edge and sign in. If you use a brand account or a second channel, switch to it first.</li>
@@ -235,15 +269,16 @@ function connectCard(s) {
           <li>Right-click a <b class="text-ink">browse</b> line, choose <b class="text-ink">Copy</b>, then <b class="text-ink">Copy as cURL</b>, and paste it here.</li>
         </ol>
         <textarea id="yt_sign_in" rows="3" aria-label="Your YouTube Music sign-in" class="field font-mono !text-[13px]" placeholder="${isConnected('ytmusic') ? 'Saved. Paste again only if it stops working.' : 'Paste here'}" autocomplete="off" spellcheck="false"></textarea>
-        <p class="text-[13px]">This works like your password. It's stored encrypted on your server.</p></div></div>`
-      + testBtn('ytmusic');
+        <p class="text-[13px]">This works like your password. It's stored encrypted on your server.</p>
+        <div class="flex items-center justify-end gap-3"><span id="msg-ytmusic" class="flex-1 text-[13px]"></span><button type="button" class="btn-accent" data-test="ytmusic">Save &amp; Test</button></div></div></details></div>`{% endif %};
   } else if (s.id === 'apps') {
     body = `<div class="row text-[14px] text-ink-2"><span>In your app's scrobbling settings, choose <b class="text-ink">ListenBrainz</b> (or "custom server") and enter:</span></div>`
       + copyRow('URL', ep.url) + copyRow('Token', ep.token)
       + `<div class="row text-[14px] text-ink-2"><span>If your app only has <b class="text-ink">Last.fm</b>, <b class="text-ink">GNU FM</b>, or <b class="text-ink">Libre.fm</b> with its own server address, enter:</span></div>`
       + copyRow('Address', ep.url + '/2.0/') + copyRow('Username', ep.username) + copyRow('Password', ep.token);
   } else if (s.id === 'browser') {
-    body = `<div class="row text-[14px] text-ink-2"><span>Install <a class="text-accent" href="https://web-scrobbler.com" target="_blank" rel="noopener">Web Scrobbler</a>, open its settings → Webhook, and add:</span></div>`
+    body = `<div class="row text-[14px] text-ink-2"><span>The <a class="text-accent" href="https://github.com/kashcotton/Nowheard/blob/main/docs/wiki/Browser-Extension.md" target="_blank" rel="noopener">Nowheard extension</a> scrobbles Spotify, SoundCloud, Apple Music, TIDAL, Deezer, Bandcamp, and YouTube in your browser. Install it, open this page, click its icon, and choose <b class="text-ink">Connect</b>. Then turn on the sites you use.</span></div>
+      <div class="row text-[14px] text-ink-2"><span>For other sites, install <a class="text-accent" href="https://web-scrobbler.com" target="_blank" rel="noopener">Web Scrobbler</a>, open its settings → Webhook, and add:</span></div>`
       + copyRow('URL', `${ep.url}/api/webhook/webscrobbler?token=${ep.token}`);
   } else if (s.id === 'lastfm') {
     body = `<div class="row text-[13px] text-ink-2"><span>Reading your plays from Last.fm needs an API key from an account with <b class="text-ink">Last.fm Pro</b> (a Last.fm rule, not ours). Sending scrobbles to Last.fm is free. If you don't have Pro, pick ListenBrainz instead.</span></div>`
@@ -368,6 +403,26 @@ function wireToggle(toggleId, bodyId, connected, flag) {
     renderSend();
   });
 }
+
+document.addEventListener('click', async (e) => {
+  if (e.target.id === 'yt-code') {
+    const d = await json('/api/extension/connect', { method: 'POST' });
+    if (!d.ok) return setMsg('msg-yt-code', 'Couldn’t make a code. Try again.', false);
+    await navigator.clipboard.writeText(`${location.origin}#${d.token}`);
+    setMsg('msg-yt-code', 'Copied. Paste it in the extension.', true);
+  } else if (e.target.id === 'yt-leave') {
+    await json('/api/extension/disconnect', { method: 'POST', body: { only: 'ytmusic' } });
+    await refreshState();
+    renderConnect();
+  }
+});
+let lookedAt = 0;
+window.addEventListener('focus', async () => {
+  if (!$('yt-code') || Date.now() - lookedAt < 3000) return;
+  lookedAt = Date.now();
+  await refreshState();
+  if (state.youtube_browser) renderConnect();
+});
 
 document.querySelectorAll('[data-step="send"] .list > .row:first-child').forEach((row) => {
   const box = row.querySelector('input[type="checkbox"]');
