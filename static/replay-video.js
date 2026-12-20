@@ -1,4 +1,5 @@
 (() => {
+  const ENCODER = new URL('encoder/', document.currentScript.src).href;
   const W = 1080;
   const H = 1920;
   const FPS = 60;
@@ -47,7 +48,10 @@
     const c = document.createElement('canvas');
     c.width = 256; c.height = 256;
     const g = c.getContext('2d');
-    g.drawImage(img, 0, 0, 256, 256);
+    const k = 256 / Math.max(img.naturalWidth, img.naturalHeight);
+    const w = img.naturalWidth * k;
+    const h = img.naturalHeight * k;
+    g.drawImage(img, (256 - w) / 2, (256 - h) / 2, w, h);
     g.globalCompositeOperation = 'source-in';
     g.fillStyle = color;
     g.fillRect(0, 0, 256, 256);
@@ -254,6 +258,19 @@
     };
   }
 
+  function shorten(g, str, maxW) {
+    if (g.measureText(str).width <= maxW) return str;
+    const chars = Array.from(String(str));
+    let lo = 1;
+    let hi = chars.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (g.measureText(chars.slice(0, mid).join('').trimEnd() + '…').width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return chars.slice(0, lo).join('').trimEnd() + '…';
+  }
+
   const fits = new Map();
   function fitFont(g, str, maxW, size, weight, min = 40) {
     const key = `${str}|${maxW}|${size}|${weight}|${min}`;
@@ -306,7 +323,7 @@
     g.textBaseline = 'alphabetic';
     g.font = font(weight, s);
     if ('letterSpacing' in g) g.letterSpacing = Math.round(s * track) + 'px';
-    g.fillText(str, x, y);
+    g.fillText(maxW ? shorten(g, str, maxW) : str, x, y);
     g.restore();
   }
 
@@ -401,8 +418,10 @@
       fbox('stco', 0, 0, U32(n), U32s(offsets)),
     );
     const video = t.kind === 'vide';
+    const trim = t.skip ? box('edts', fbox('elst', 0, 0, U32(1), U32(t.movieDur), U32(t.skip), U16(1), U16(0))) : null;
     return box('trak',
       fbox('tkhd', 0, 3, U32(0), U32(0), U32(t.id), U32(0), U32(t.movieDur), ZERO(8), U16(0), U16(0), U16(video ? 0 : 0x0100), U16(0), U32s(MATRIX), U32(video ? W * 65536 : 0), U32(video ? H * 65536 : 0)),
+      trim,
       box('mdia',
         fbox('mdhd', 0, 0, U32(0), U32(0), U32(t.timescale), U32(t.deltas.reduce((a, b) => a + b, 0)), U16(0x55c4), U16(0)),
         fbox('hdlr', 0, 0, U32(0), STR(t.kind), ZERO(12), STR(video ? 'VideoHandler' : 'SoundHandler'), U8(0)),
@@ -423,7 +442,7 @@
       deltas: video.chunks.map(() => video.frameDur),
       cts: video.chunks.map((c, i) => Math.round((c.ts * video.timescale) / 1e6) - i * video.frameDur),
       keys: video.chunks.map((c, i) => (c.key ? i + 1 : 0)).filter(Boolean),
-      entry: box('avc1', ZERO(6), U16(1), U16(0), U16(0), ZERO(12), U16(W), U16(H), U32(0x00480000), U32(0x00480000), U32(0), U16(1), ZERO(32), U16(0x18), U16(0xffff), box('avcC', video.desc)),
+      entry: box('avc1', ZERO(6), U16(1), U16(0), U16(0), ZERO(12), U16(W), U16(H), U32(0x00480000), U32(0x00480000), U32(0), U16(1), ZERO(32), U16(0x18), U16(0xffff), box('avcC', video.desc), video.bt709 ? box('colr', STR('nclx'), U16(1), U16(1), U16(1), U8(0)) : null),
     });
     video.chunks.forEach((c) => data.push(c.data));
     at += vSizes.reduce((a, b) => a + b, 0);
@@ -434,7 +453,7 @@
       const es = cat([U8(3), U8(3 + dcd.length + sl.length), U16(1), U8(0), dcd, sl]);
       const aSizes = audio.chunks.map((c) => c.data.length);
       tracks.push({
-        kind: 'soun', id: 2, timescale: audio.sr, movieDur, at,
+        kind: 'soun', id: 2, timescale: audio.sr, movieDur, at, skip: audio.skip,
         sizes: aSizes,
         deltas: audio.chunks.map(() => 1024),
         entry: box('mp4a', ZERO(6), U16(1), ZERO(8), U16(2), U16(16), U16(0), U16(0), U32(audio.sr * 65536), fbox('esds', 0, 0, es)),
@@ -507,7 +526,7 @@
       g.restore();
     };
 
-    const label = data.label || 'Replay';
+    const label = String(data.label || '').replace(/^Replay\s*/i, '');
     const minutes = Number(data.minutes || 0);
     const hours = Math.round(minutes / 60);
     const byHour = data.by_hour || [];
@@ -521,6 +540,30 @@
       const s = fitFont(measure, str, maxW, size, 900, min);
       measure.font = font(900, s);
       return { size: s, lines: wrap(measure, str, maxW, lines) };
+    };
+
+    const splits = (words) => words.slice(1).map((_, i) => [words.slice(0, i + 1), words.slice(i + 1)]);
+    const block = (words, twoLineMax) => {
+      const size = (str, top) => fitFont(measure, str, W - 112, top, 900, 48);
+      let best = { size: size(words.join(' '), 240), lines: [words.join(' ')] };
+      splits(words).forEach(([a, b]) => {
+        const lines = [a.join(' '), b.join(' ')];
+        const s = Math.min(size(lines[0], twoLineMax), size(lines[1], twoLineMax));
+        if (s > best.size * (best.lines.length > 1 ? 1 : 1.2)) best = { size: s, lines };
+      });
+      return best;
+    };
+    const splitName = (name) => {
+      const words = String(name || '').split(/\s+/).filter(Boolean);
+      if (words.length < 2) return { head: null, tail: block(words, 130) };
+      let best = null;
+      splits(words).forEach(([a, b]) => {
+        const head = block(a, 115);
+        const tail = block(b, 130);
+        const score = Math.min(head.size, tail.size);
+        if (!best || score > best.score) best = { head, tail, score };
+      });
+      return best;
     };
 
     const intro = BRAND;
@@ -546,7 +589,7 @@
           cover(g, tImgs[i], W / 2 + dx * s, cy + (1 - s) * 160, size, { rot: rot * s, scale: 0.84 + 0.16 * s, alpha: clamp(p * 5), name: tracks[i].track });
         });
         text(g, 'Replay', W / 2, 1390, { size: 250, weight: 900, align: 'center', color: intro.ink, track: -0.05, rise: local(t, 0.5, 0.8) });
-        pill(g, label, W / 2, 1450, { size: 46, fill: intro.ink, color: intro.bg, align: 'center', pop: spring(local(t, 0.85, 0.7)) });
+        if (label) pill(g, label, W / 2, 1450, { size: 46, fill: intro.ink, color: intro.bg, align: 'center', pop: spring(local(t, 0.85, 0.7)) });
       },
     });
 
@@ -572,9 +615,7 @@
     if (artists[0]) {
       const top = artists[0];
       const pal = tintFor([aImgs[0], firstImg]);
-      const words = String(top.artist).split(/\s+/);
-      const head = words.length > 1 ? words[0] : '';
-      const tail = words.length > 1 ? words.slice(1).join(' ') : words[0];
+      const { head, tail } = splitName(top.artist);
       scenes.push({
         dur: 4.0,
         song: 'artist',
@@ -585,13 +626,13 @@
           text(g, 'Your #1 artist', 64, 250, { size: 40, weight: 700, color: pal.soft, rise: local(t, 0.1, 0.6) });
           if (head) {
             const a = outExpo(local(t, 0.2, 1.0));
-            text(g, head, 40 - (1 - a) * 760, 560, { size: 300, weight: 900, color: pal.ink, maxW: W - 60, track: -0.06, alpha: clamp(local(t, 0.2, 0.25)) });
+            head.lines.forEach((ln, i) => text(g, ln, 56 - (1 - a) * 760, 520 - head.size * (0.22 + head.lines.length - 1 - i), { size: head.size, weight: 900, color: pal.ink, maxW: W - 112, track: -0.05, alpha: clamp(local(t, 0.2, 0.25)) }));
           }
           const p = local(t, 0.05, 1.2);
           const s = spring(p);
           disc(g, aImgs[0], W / 2, 930 + (1 - s) * 80, 380, { scale: 0.78 + 0.22 * s, alpha: clamp(p * 5), name: top.artist });
           const b = outExpo(local(t, 0.35, 1.0));
-          text(g, tail, W - 40 + (1 - b) * 760, 1520, { size: 300, weight: 900, color: pal.ink, align: 'right', maxW: W - 60, track: -0.06, alpha: clamp(local(t, 0.35, 0.25)) });
+          tail.lines.forEach((ln, i) => text(g, ln, W - 56 + (1 - b) * 760, 1490 + tail.size * (0.35 + i - (tail.lines.length - 1) / 2), { size: tail.size, weight: 900, color: pal.ink, align: 'right', maxW: W - 112, track: -0.05, alpha: clamp(local(t, 0.35, 0.25)) }));
           const w1 = pill(g, `${fmt(top.minutes)} min`, 64, 1660, { size: 44, fill: '#fff', color: '#111', pop: spring(local(t, 1.0, 0.7)) });
           pill(g, `${fmt(top.plays)} plays`, 64 + w1 + 18, 1660, { size: 44, fill: '#fff', color: '#111', pop: spring(local(t, 1.1, 0.7)) });
         },
@@ -641,7 +682,7 @@
           const s = spring(p);
           cover(g, tImgs[0], W / 2, 820 + (1 - s) * 160, 800, { rot: -10 + 7 * s, scale: 0.82 + 0.18 * s, alpha: clamp(p * 5), name: song.track });
           pill(g, 'Your #1 song', W / 2, 1310, { size: 40, fill: pal.ink, outline: true, align: 'center', pop: spring(local(t, 0.5, 0.7)) });
-          ttl.lines.forEach((ln, i) => text(g, ln, W / 2, 1520 + i * ttl.size * 0.98, { size: ttl.size, weight: 900, color: pal.ink, align: 'center', track: -0.04, rise: local(t, 0.6 + i * 0.08, 0.8) }));
+          ttl.lines.forEach((ln, i) => text(g, ln, W / 2, 1520 + i * ttl.size * 0.98, { maxW: W - 120, size: ttl.size, weight: 900, color: pal.ink, align: 'center', track: -0.04, rise: local(t, 0.6 + i * 0.08, 0.8) }));
           const yAfter = 1520 + (ttl.lines.length - 1) * ttl.size * 0.98;
           text(g, song.artist, W / 2, yAfter + 84, { size: 52, weight: 700, color: pal.soft, align: 'center', maxW: W - 160, rise: local(t, 0.85, 0.7) });
           pill(g, `${fmt(song.plays)} plays`, W / 2, yAfter + 130, { size: 42, fill: pal.ink, color: pal.bg, align: 'center', pop: spring(local(t, 1.05, 0.7)) });
@@ -696,7 +737,7 @@
           g.restore();
           cover(g, alImg, W / 2 - 110, 780 + (1 - s) * 140, 660, { rot: 2 - 5 * s, scale: 0.86 + 0.14 * s, radius: 0.03, alpha: clamp(p * 5), name: album.album });
           pill(g, 'Top album', 64, 1260, { size: 40, fill: pal.ink, outline: true, pop: spring(local(t, 0.5, 0.7)) });
-          ttl.lines.forEach((ln, i) => text(g, ln, 60, 1490 + i * ttl.size * 0.98, { size: ttl.size, weight: 900, color: pal.ink, track: -0.045, rise: local(t, 0.6 + i * 0.08, 0.8) }));
+          ttl.lines.forEach((ln, i) => text(g, ln, 60, 1490 + i * ttl.size * 0.98, { maxW: W - 120, size: ttl.size, weight: 900, color: pal.ink, track: -0.045, rise: local(t, 0.6 + i * 0.08, 0.8) }));
           const yAfter = 1490 + (ttl.lines.length - 1) * ttl.size * 0.98;
           text(g, `${album.artist} · ${fmt(album.minutes)} minutes`, 64, yAfter + 90, { size: 44, weight: 700, color: pal.soft, maxW: W - 128, rise: local(t, 0.9, 0.7) });
         },
@@ -791,7 +832,8 @@
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
-    const g = canvas.getContext('2d', { alpha: false });
+    const screen = canvas.getContext('2d', { alpha: false });
+    let g = screen;
     g.imageSmoothingQuality = 'low';
 
     function sceneAt(t) {
@@ -821,8 +863,11 @@
       }
       if (chromeIndex > 0 && chromeIndex < n - 1) {
         const lg = logos[pal.ink];
-        if (lg) g.drawImage(lg, 40, 84, 52, 52);
-        text(g, `Replay · ${label}`, 106, 124, { size: 32, weight: 700, color: pal.ink, alpha: 0.9, maxW: W - 200 });
+        const mid = 110;
+        if (lg) g.drawImage(lg, 40, mid - 26, 52, 52);
+        g.font = font(700, 32);
+        const cap = g.measureText('R').actualBoundingBoxAscent;
+        text(g, label ? `Replay · ${label}` : 'Replay', 106, mid + cap / 2, { size: 32, weight: 700, color: pal.ink, alpha: 0.9, maxW: W - 200 });
       }
     }
 
@@ -865,7 +910,6 @@
     const XF = 0.7;
     const actx = opts.audioContext || null;
     let master = null;
-    let dest = null;
     const segs = [];
     let live = [];
 
@@ -918,10 +962,6 @@
         master = actx.createGain();
         master.gain.value = 0.9;
         master.connect(actx.destination);
-        if (actx.createMediaStreamDestination) {
-          dest = actx.createMediaStreamDestination();
-          master.connect(dest);
-        }
       }
     }
 
@@ -1003,7 +1043,7 @@
     const AUDIO_SR = 48000;
     let videoConfig = null;
 
-    async function offlineReady(withAudio) {
+    async function hasVideoEncoder() {
       if (!window.VideoEncoder || !window.VideoFrame) return false;
       if (!videoConfig) {
         for (const codec of ['avc1.64002a', 'avc1.4d002a', 'avc1.42002a', 'avc1.640028']) {
@@ -1014,9 +1054,11 @@
           } catch (e) {}
         }
       }
-      if (!videoConfig) return false;
-      if (!withAudio) return true;
-      if (!window.AudioEncoder || !window.AudioData || !window.OfflineAudioContext) return false;
+      return !!videoConfig;
+    }
+
+    async function hasAudioEncoder() {
+      if (!window.AudioEncoder || !window.AudioData) return false;
       try {
         const r = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: AUDIO_SR, numberOfChannels: 2, bitrate: 192000 });
         return !!(r && r.supported);
@@ -1025,14 +1067,61 @@
       }
     }
 
-    async function encodeAudio() {
-      const len = Math.ceil(total * AUDIO_SR);
-      const oc = new OfflineAudioContext(2, len, AUDIO_SR);
+    async function renderAudio() {
+      const oc = new OfflineAudioContext(2, Math.ceil(total * AUDIO_SR), AUDIO_SR);
       const m = oc.createGain();
       m.gain.value = 0.9;
       m.connect(oc.destination);
       scheduleInto(oc, m, 0, 0, []);
-      const buf = await oc.startRendering();
+      return oc.startRendering();
+    }
+
+    async function encodeAudio() {
+      const buf = await renderAudio();
+      if (await hasAudioEncoder()) {
+        try { return await audioFromBrowser(buf); } catch (e) {}
+      }
+      return audioFromBundle(buf);
+    }
+
+    async function audioFromBundle(buf) {
+      const mod = await (await import(ENCODER + 'aac.js')).default();
+      const h = mod._ae_create(AUDIO_SR, 2, 192000);
+      if (!h) throw new Error('Audio encoder didn’t start.');
+      const chunks = [];
+      const drain = (code) => {
+        if (code < 0) throw new Error('Audio encoder stopped.');
+        const n = mod._ae_output_len(h);
+        if (!n) return;
+        const p = mod._ae_output_ptr(h);
+        const out = mod.HEAPU8.slice(p, p + n);
+        mod._ae_output_reset(h);
+        for (let o = 0; o + 7 <= out.length;) {
+          const size = ((out[o + 3] & 3) << 11) | (out[o + 4] << 3) | (out[o + 5] >> 5);
+          if (size < 7) break;
+          chunks.push({ data: out.slice(o + (out[o + 1] & 1 ? 7 : 9), o + size) });
+          o += size;
+        }
+      };
+      const L = buf.getChannelData(0);
+      const R = buf.getChannelData(1);
+      const skip = mod._ae_delay(h);
+      const step = 1024 * 16;
+      for (let o = 0; o < buf.length; o += step) {
+        const n = Math.min(step, buf.length - o);
+        const at = mod._ae_input(h, n) >> 2;
+        mod.HEAPF32.set(L.subarray(o, o + n), at);
+        mod.HEAPF32.set(R.subarray(o, o + n), at + n);
+        drain(mod._ae_encode(h, n));
+        await yieldNow();
+      }
+      drain(mod._ae_flush(h));
+      mod._ae_destroy(h);
+      return { chunks, desc: Uint8Array.of(0x11, 0x90), sr: AUDIO_SR, skip };
+    }
+
+    async function audioFromBrowser(buf) {
+      const len = buf.length;
       const chunks = [];
       let desc = null;
       let failure = null;
@@ -1064,10 +1153,7 @@
       return { chunks, desc: desc || Uint8Array.of(0x11, 0x90), sr: AUDIO_SR };
     }
 
-    async function exportOffline(withAudio, onProgress) {
-      const report = (p) => onProgress && onProgress(clamp(p));
-      const audio = withAudio ? await encodeAudio() : null;
-      report(0.05);
+    async function videoFromBrowser(report) {
       const frames = Math.ceil(total * FPS);
       const chunks = [];
       let desc = null;
@@ -1087,12 +1173,11 @@
         if (failure) throw failure;
         draw(i / FPS);
         const vf = new VideoFrame(canvas, { timestamp: Math.round(i * step), duration: Math.round(step) });
-        enc.encode(vf, { keyFrame: i % (FPS * 2) === 0 });
-        vf.close();
+        try { enc.encode(vf, { keyFrame: i % (FPS * 2) === 0 }); } finally { vf.close(); }
         while (enc.encodeQueueSize > 6) await yieldNow();
         if (i % 6 === 0) {
           emit('frame', i / FPS);
-          report(0.05 + 0.93 * (i / frames));
+          report(i / frames);
           await yieldNow();
         }
       }
@@ -1100,50 +1185,92 @@
       enc.close();
       if (failure) throw failure;
       if (!desc || !chunks.length) throw new Error('Video encoder gave no output.');
-      const blob = muxMp4({
-        video: { chunks, desc, timescale: FPS * 1000, frameDur: 1000 },
-        audio,
-        movieDur: Math.round(total * 1000),
-      });
-      report(1);
-      return { blob, ext: 'mp4', type: 'video/mp4' };
+      return { chunks, desc };
     }
 
-    async function recordLive(onProgress) {
-      if (!window.MediaRecorder || !canvas.captureStream) throw new Error('This browser can’t record video. Try Safari or Chrome.');
-      const types = [
-        'video/mp4;codecs=avc1.640028,mp4a.40.2',
-        'video/mp4;codecs=avc1,mp4a.40.2',
-        'video/mp4',
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp8,opus',
-        'video/webm',
-      ];
-      const type = types.find((x) => MediaRecorder.isTypeSupported(x)) || '';
-      if (actx && actx.state !== 'running') { try { await actx.resume(); } catch (e) {} }
-      const stream = canvas.captureStream(30);
-      if (soundOn && dest) dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
-      const rec = new MediaRecorder(stream, { mimeType: type || undefined, videoBitsPerSecond: 10_000_000, audioBitsPerSecond: 192_000 });
-      const chunks = [];
-      rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-      const stopped = new Promise((resolve) => { rec.onstop = resolve; });
-      const progress = (t) => onProgress && onProgress(t / total);
-      listeners.frame.push(progress);
-      player.pause();
-      player.seek(0);
-      rec.start(250);
-      await player.play();
-      await new Promise((resolve) => listeners.end.push(function once() {
-        listeners.end.splice(listeners.end.indexOf(once), 1);
-        resolve();
-      }));
-      await new Promise((r) => setTimeout(r, 300));
-      rec.stop();
-      await stopped;
-      listeners.frame.splice(listeners.frame.indexOf(progress), 1);
-      stream.getTracks().forEach((tr) => { if (tr.kind === 'video') tr.stop(); });
-      const mime = (rec.mimeType || type || 'video/webm').split(';')[0];
-      return { blob: new Blob(chunks, { type: mime }), ext: mime.includes('mp4') ? 'mp4' : 'webm', type: mime };
+    function startWorkers(count) {
+      const pool = Array.from({ length: count }, () => ({ worker: new Worker(ENCODER + 'h264-worker.js'), waiting: 0, next: 0, end: 0 }));
+      const ready = Promise.all(pool.map((p) => new Promise((resolve, reject) => {
+        p.worker.onerror = () => reject(new Error('Video encoder didn’t start.'));
+        p.worker.onmessage = (e) => (e.data.ready ? resolve() : reject(new Error(e.data.error)));
+        p.worker.postMessage({ url: ENCODER + 'h264.wasm', width: W, height: H });
+      })));
+      return { pool, ready };
+    }
+
+    async function videoFromBundle(report) {
+      const frames = Math.ceil(total * FPS);
+      const part = FPS * 2;
+      const { pool, ready } = startWorkers(clamp((navigator.hardwareConcurrency || 2) - 1, 1, 3));
+      const sheet = document.createElement('canvas');
+      sheet.width = W;
+      sheet.height = H;
+      const chunks = new Array(frames);
+      let desc = null;
+      let done = 0;
+      let nextPart = 0;
+      let failure = null;
+      let wake = () => {};
+      try {
+        await ready;
+        g = sheet.getContext('2d', { alpha: false });
+        pool.forEach((p) => {
+          p.worker.onerror = () => { failure = new Error('Video encoder stopped.'); wake(); };
+          p.worker.onmessage = (e) => {
+            const m = e.data;
+            if (m.error) {
+              failure = new Error(m.error);
+            } else {
+              if (m.desc && !desc) desc = m.desc;
+              chunks[m.index] = { data: m.data, ts: (m.index * 1e6) / FPS, key: m.key };
+              p.waiting--;
+              done++;
+            }
+            wake();
+          };
+        });
+        let shown = -1;
+        while (done < frames) {
+          if (failure) throw failure;
+          for (const p of pool) {
+            if (p.next >= p.end && nextPart < frames) {
+              p.next = nextPart;
+              p.end = Math.min(frames, nextPart + part);
+              nextPart = p.end;
+            }
+          }
+          const open = pool.filter((p) => p.next < p.end);
+          const free = open.filter((p) => p.waiting < 2).sort((x, y) => x.waiting - y.waiting || x.next - y.next)[0];
+          if (!free) {
+            await new Promise((resolve) => { wake = resolve; if (failure) resolve(); });
+            continue;
+          }
+          const i = free.next++;
+          draw(i / FPS);
+          const pixels = g.getImageData(0, 0, W, H).data.buffer;
+          free.waiting++;
+          free.worker.postMessage({ index: i, key: i % part === 0, pixels }, [pixels]);
+          if (i > shown && i % 6 === 0 && open.every((p) => p === free || p.next > i)) {
+            shown = i;
+            screen.drawImage(sheet, 0, 0);
+            emit('frame', i / FPS);
+          }
+          report(done / frames);
+          await yieldNow();
+        }
+      } finally {
+        g = screen;
+        pool.forEach((p) => p.worker.terminate());
+      }
+      if (!desc) throw new Error('Video encoder gave no output.');
+      return { chunks, desc, bt709: true };
+    }
+
+    async function encodeVideo(report) {
+      if (await hasVideoEncoder()) {
+        try { return await videoFromBrowser(report); } catch (e) {}
+      }
+      return videoFromBundle(report);
     }
 
     const player = {
@@ -1196,18 +1323,25 @@
       },
       async record(onProgress) {
         this.pause();
-        const withAudio = soundOn && segs.length > 0;
-        if (await offlineReady(withAudio)) {
-          try {
-            const out = await exportOffline(withAudio, onProgress);
-            draw(offset);
-            emit('frame', offset);
-            return out;
-          } catch (e) {
-            draw(offset);
-          }
+        const report = (p) => onProgress && onProgress(clamp(p));
+        try {
+          const audio = soundOn && segs.length ? await encodeAudio() : null;
+          report(0.04);
+          const video = await encodeVideo((p) => report(0.04 + 0.95 * p));
+          const blob = muxMp4({
+            video: { ...video, timescale: FPS * 1000, frameDur: 1000 },
+            audio,
+            movieDur: Math.round(total * 1000),
+          });
+          report(1);
+          return { blob, ext: 'mp4', type: 'video/mp4' };
+        } catch (e) {
+          console.error(e);
+          throw new Error('Couldn’t make the video. Reload the page and try again, or use a newer browser.');
+        } finally {
+          draw(offset);
+          emit('frame', offset);
         }
-        return recordLive(onProgress);
       },
       destroy() {
         this.pause();

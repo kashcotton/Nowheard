@@ -275,6 +275,13 @@ function loadImage(src) {
   });
 }
 
+function cut(g, str, width) {
+  if (g.measureText(str).width <= width) return str;
+  const chars = Array.from(str);
+  while (chars.length > 1 && g.measureText(chars.join('').trimEnd() + '…').width > width) chars.pop();
+  return chars.join('').trimEnd() + '…';
+}
+
 async function buildShareImage() {
   const W = 1080, H = 1350;
   const c = document.createElement('canvas');
@@ -290,10 +297,10 @@ async function buildShareImage() {
 
   g.font = font(700, 44); g.fillText('Top Artists', 80, 540);
   g.font = font(700, 40);
-  data.top_artists.slice(0, 5).forEach((a, i) => g.fillText(`${i + 1}  ${a.artist}`.slice(0, 32), 80, 610 + i * 62));
+  data.top_artists.slice(0, 5).forEach((a, i) => g.fillText(cut(g, `${i + 1}  ${a.artist}`, 580), 80, 610 + i * 62));
   g.font = font(700, 44); g.fillText('Top Songs', 80, 960);
   g.font = font(600, 36);
-  data.top_tracks.slice(0, 5).forEach((t, i) => g.fillText(`${i + 1}  ${t.track}`.slice(0, 38), 80, 1025 + i * 56));
+  data.top_tracks.slice(0, 5).forEach((t, i) => g.fillText(cut(g, `${i + 1}  ${t.track}`, W - 160), 80, 1025 + i * 56));
 
   const topArtist = data.top_artists[0];
   const top = data.top_tracks[0];
@@ -323,7 +330,7 @@ async function buildShareImage() {
       } catch (e) {}
     }
   }
-  g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = font(600, 34); g.fillText('Nowheard', 80, H - 70);
+  g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = font(600, 34); g.fillText('Nowheard', 80, H - 44);
   return new Promise((resolve) => {
     try { c.toBlob((b) => resolve(b), 'image/png'); } catch (e) { resolve(null); }
   });
@@ -433,7 +440,7 @@ async function openVideo() {
   const c = player.canvas;
   c.className = 'block h-full w-full';
   c.setAttribute('role', 'img');
-  c.setAttribute('aria-label', `${data.label} Replay video`);
+  c.setAttribute('aria-label', `${replayName()} video`);
   $('vp-stage').appendChild(c);
   $('vp-loading').classList.add('hidden');
   $('vp-controls').classList.remove('invisible');
@@ -455,6 +462,7 @@ function closeVideo() {
 }
 
 let recording = false;
+const replayName = () => /^Replay/.test(data.label) ? data.label : `${data.label} Replay`;
 
 $('video-btn').addEventListener('click', openVideo);
 $('vp-close').addEventListener('click', closeVideo);
@@ -503,7 +511,7 @@ async function saveFile(blob, name, title, done) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   toast(done);
 }
 
@@ -514,7 +522,7 @@ $('vp-image').addEventListener('click', async () => {
   syncControls();
   if (!blob) { toast('Couldn’t save that slide.', false); return; }
   const slug = (data.period || 'replay').replace(/[^a-z0-9-]/gi, '');
-  await saveFile(blob, `nowheard-replay-${slug}-${i + 1}.png`, `${data.label} Replay`, 'Saved this slide');
+  await saveFile(blob, `nowheard-replay-${slug}-${i + 1}.png`, replayName(), 'Saved this slide');
 });
 
 $('vp-save').addEventListener('click', async () => {
@@ -531,7 +539,7 @@ $('vp-save').addEventListener('click', async () => {
       $('vp-rec-label').textContent = `Making your video… ${Math.min(100, Math.round(p * 100))}%. Keep this tab open.`;
     });
     const name = `nowheard-replay-${(data.period || 'replay').replace(/[^a-z0-9-]/gi, '')}.${out.ext}`;
-    await saveFile(out.blob, name, `${data.label} Replay`, 'Saved your Replay video');
+    await saveFile(out.blob, name, replayName(), 'Saved your Replay video');
   } catch (e) {
     toast(e.message || 'Couldn’t record the video.', false);
   } finally {

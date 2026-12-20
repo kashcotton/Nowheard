@@ -176,6 +176,7 @@ def main() -> None:
 
     shutil.copy(ROOT / "static" / "app.js", WEB / "app.js")
     shutil.copy(ROOT / "static" / "replay-video.js", WEB / "replay-video.js")
+    shutil.copytree(ROOT / "static" / "encoder", WEB / "encoder", dirs_exist_ok=True)
     shutil.copy(ROOT / "static" / "app.css", WEB / "app.css")
     shutil.copy(ROOT / "static" / "logo.svg", WEB / "logo.svg")
     shutil.rmtree(work, ignore_errors=True)
