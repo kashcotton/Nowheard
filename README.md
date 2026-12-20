@@ -363,6 +363,16 @@ If you like Nowheard, please consider donating on [Ko-fi](https://ko-fi.com/kash
 
 ---
 
+## License
+
+Nowheard is free software under [GPLv3](LICENSE). You can use it, host it yourself, change it, and share it under the same license.
+
+The license covers the code, not the Nowheard name or logo. If you offer your own version or hosted service to others, give it a different name and logo. You can still say it's based on Nowheard.
+
+Want to help? Read the [contributing guide](CONTRIBUTING.md).
+
+---
+
 ## Legal & Disclaimers
 
 - **Independent Open-Source Project:** Nowheard is an independent, community-maintained open-source software project developed by individual contributors, not a commercial entity or incorporated company.
