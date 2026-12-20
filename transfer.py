@@ -6,13 +6,14 @@ import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 import requests
 
 import matching
 import services
 import sources
+import people
 import storage
 import transferfiles
 from services import ServiceProblem, SlowDown
@@ -30,10 +31,12 @@ STATES = ("new", "ready", "check", "missing", "skipped", "added")
 RESULTS = {"new": "Not checked", "ready": "Not added yet", "check": "Needs a look", "missing": "Not found", "skipped": "Skipped", "added": "Added"}
 CHOICE_FIELDS = ("id", "title", "artist", "album", "artwork", "duration", "isrc", "url")
 
-_services: dict[str, services.Service] = {}
+_services: dict[str, services.Service] = people.each(dict)
+_make: Callable[[], dict[str, services.Service]] = dict
 _lock = threading.Lock()
-_stop = threading.Event()
-_thread: Optional[threading.Thread] = None
+_lock_services = threading.RLock()
+_turn: people.Turn = people.each(people.Turn)
+_room = threading.Semaphore(2)
 
 
 class Problem(RuntimeError):
@@ -49,36 +52,42 @@ class Stopped(Exception):
     pass
 
 
-def setup(available: dict[str, services.Service]) -> None:
-    _services.clear()
-    _services.update(available)
+def setup(make: Callable[[], dict[str, services.Service]]) -> None:
+    global _make
+    _make = make
+
+
+def available() -> dict[str, services.Service]:
+    with _lock_services:
+        if not _services:
+            _services.update(_make())
+        return dict(_services)
 
 
 def service(key: str) -> services.Service:
-    if key not in _services:
+    found = available().get(key)
+    if found is None:
         raise Problem("Choose a service from the list.")
-    return _services[key]
+    return found
 
 
 def catalog() -> list[dict[str, Any]]:
     return [
         {"key": s.key, "name": s.name, "reads": s.reads, "writes": s.writes, "likes": s.likes, "connected": s.connected(), "lists": bool(s.likes), "signs_in": s.signs_in}
-        for s in _services.values()
+        for s in available().values()
     ]
 
 
 def working() -> bool:
-    return _thread is not None and _thread.is_alive()
+    return _turn.working()
 
 
 def wait(timeout: float = 30) -> None:
-    thread = _thread
-    if thread is not None and thread is not threading.current_thread():
-        thread.join(timeout)
+    _turn.wait(timeout)
 
 
 def stop() -> None:
-    _stop.set()
+    _turn.stop.set()
 
 
 def _row(row: sqlite3.Row) -> dict[str, Any]:
@@ -143,7 +152,7 @@ def source_lists(key: str) -> list[dict[str, Any]]:
 def find_link(url: str) -> tuple[str, str]:
     if "soundcloud.com/" in url:
         raise Problem("For SoundCloud, choose SoundCloud under From, then paste the link there.")
-    for s in _services.values():
+    for s in available().values():
         ref = s.link(url.strip())
         if ref:
             return s.key, ref
@@ -207,17 +216,14 @@ def _insert_songs(conn: sqlite3.Connection, transfer_id: int, list_id: int, song
 
 
 def resume(transfer_id: int) -> None:
-    global _thread
     with _lock:
         job = get(transfer_id)
         if working():
             raise Busy()
         if job["status"] not in ("paused", "error"):
             raise Problem("That can't be done right now. Refresh the page and try again.")
-        _stop.clear()
         _update(transfer_id, status=job["stage"], error="", note="")
-        _thread = threading.Thread(target=_run, args=(transfer_id,), daemon=True, name="transfer")
-        _thread.start()
+        _turn.start(_run, "transfer", _room, (transfer_id,))
 
 
 def start_adding(transfer_id: int) -> None:
@@ -323,7 +329,7 @@ def _run(transfer_id: int) -> None:
 def _patient(transfer_id: int, work: Any, *args: Any) -> Any:
     waited = 0.0
     while True:
-        if _stop.is_set():
+        if _turn.stop.is_set():
             raise Stopped()
         try:
             return work(*args)
@@ -332,7 +338,7 @@ def _patient(transfer_id: int, work: Any, *args: Any) -> Any:
             if waited > PAUSE_AFTER:
                 raise
             _update(transfer_id, note=f"{slow.service} asked for a short break. Continuing in a moment.")
-            if _stop.wait(slow.seconds):
+            if _turn.stop.wait(slow.seconds):
                 raise Stopped() from None
             _update(transfer_id, note="")
 
@@ -418,7 +424,7 @@ def _match_songs(transfer_id: int) -> None:
             rest = [s for s in batch if s["isrc"] not in exact]
             for start in range(0, len(rest), dst.workers * 2):
                 group = rest[start : start + dst.workers * 2]
-                found = list(pool.map(lambda s: _patient(transfer_id, dst.search, s), group))
+                found = list(pool.map(people.bound(lambda s: _patient(transfer_id, dst.search, s)), group))
                 _save_matches([(s, _judge(s, f)) for s, f in zip(group, found)])
     if not get(transfer_id)["auto"]:
         _update(transfer_id, status="review", stage="review")

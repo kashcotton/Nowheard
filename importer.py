@@ -13,6 +13,7 @@ import requests
 import importfiles
 import security
 import sources
+import people
 import storage
 
 log = logging.getLogger("nowheard.importer")
@@ -27,8 +28,8 @@ LASTFM_BLOCKED = (
 )
 
 _lock = threading.Lock()
-_stop = threading.Event()
-_thread: Optional[threading.Thread] = None
+_turn: people.Turn = people.each(people.Turn)
+_room = threading.Semaphore(2)
 
 
 class ImportProblem(RuntimeError):
@@ -41,7 +42,7 @@ class Busy(ImportProblem):
 
 
 def files_dir(import_id: int) -> Path:
-    return storage.DB_PATH.parent / "imports" / str(int(import_id))
+    return storage.files_folder() / "imports" / str(int(import_id))
 
 
 def _files(import_id: int) -> list[Path]:
@@ -54,13 +55,11 @@ def _remove_files(import_id: int) -> None:
 
 
 def working() -> bool:
-    return _thread is not None and _thread.is_alive()
+    return _turn.working()
 
 
 def wait(timeout: float = 30) -> None:
-    thread = _thread
-    if thread is not None and thread is not threading.current_thread():
-        thread.join(timeout)
+    _turn.wait(timeout)
 
 
 def public(job: dict[str, Any]) -> dict[str, Any]:
@@ -74,11 +73,9 @@ def public(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _launch(import_id: int, work: Callable[[dict[str, Any]], None], status: str) -> None:
-    global _thread
     with _lock:
         if working():
             raise Busy()
-        _stop.clear()
         storage.update_import(import_id, status=status, error="")
 
         def run() -> None:
@@ -93,12 +90,11 @@ def _launch(import_id: int, work: Callable[[dict[str, Any]], None], status: str)
                 log.exception("Import %s failed", import_id)
                 storage.update_import(import_id, status="error", error=f"Something went wrong: {exc}"[:300])
 
-        _thread = threading.Thread(target=run, daemon=True, name="importer")
-        _thread.start()
+        _turn.start(run, "importer", _room)
 
 
 def stop() -> None:
-    _stop.set()
+    _turn.stop.set()
 
 
 def add_files(uploads: Iterable[Any]) -> dict[str, Any]:
@@ -153,7 +149,7 @@ def _scan(job: dict[str, Any]) -> None:
     local_time = False
     try:
         for item in _read(job):
-            if _stop.is_set():
+            if _turn.stop.is_set():
                 discard(import_id, force=True)
                 return
             seen += 1
@@ -300,7 +296,7 @@ def _run_file(job: dict[str, Any]) -> None:
     rows: list[dict[str, Any]] = []
     count = waiting = 0
     for item in _read(job):
-        if _stop.is_set():
+        if _turn.stop.is_set():
             break
         count += 1
         if count <= skip:
@@ -314,12 +310,12 @@ def _run_file(job: dict[str, Any]) -> None:
             time.sleep(0.005)
     if waiting:
         progress.save(rows, waiting, {"items": count})
-    progress.finish(_stop.is_set())
+    progress.finish(_turn.stop.is_set())
 
 
 def _get(http: Any, url: str, params: dict[str, Any], headers: Optional[dict[str, str]] = None, tries: int = 0) -> dict[str, Any]:
     for attempt in range(tries or RETRIES):
-        if attempt and _stop.wait(min(60, 2**attempt * BACKOFF)):
+        if attempt and _turn.stop.wait(min(60, 2**attempt * BACKOFF)):
             break
         try:
             r = http.get(url, params=params, headers={"User-Agent": "Nowheard", **(headers or {})}, timeout=30)
@@ -353,7 +349,7 @@ def _respect_limit(r: Any) -> None:
     except (TypeError, ValueError):
         return
     if left <= 1:
-        _stop.wait(min(60.0, max(0.0, reset)))
+        _turn.stop.wait(min(60.0, max(0.0, reset)))
 
 
 def _items(http: Any, username: str, key: str, until: int, page: int, limit: int = 200, tries: int = 0) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -399,7 +395,7 @@ def _run_lastfm(job: dict[str, Any], http: Any = None) -> None:
     page = int(job["position"].get("page") or 0) + 1
     until = int(job["params"].get("until") or time.time())
     pages = page
-    while page <= pages and not _stop.is_set():
+    while page <= pages and not _turn.stop.is_set():
         raw, attr = _items(http, job["params"]["username"], _secret(job), until, page)
         pages = int(attr.get("totalPages") or 0)
         items = [importfiles.lastfm_item(r) for r in raw if isinstance(r, dict)]
@@ -408,8 +404,8 @@ def _run_lastfm(job: dict[str, Any], http: Any = None) -> None:
             raise ImportProblem(INCOMPLETE)
         progress.save([i.row for i in items if i.row], len(items), {"page": page}, total=int(attr.get("total") or 0))
         page += 1
-        _stop.wait(0.25)
-    progress.finish(_stop.is_set() and page <= pages)
+        _turn.stop.wait(0.25)
+    progress.finish(_turn.stop.is_set() and page <= pages)
 
 
 def _run_listenbrainz(job: dict[str, Any], http: Any = None) -> None:
@@ -424,7 +420,7 @@ def _run_listenbrainz(job: dict[str, Any], http: Any = None) -> None:
             pass
     before = int(job["position"].get("before") or params.get("until") or time.time())
     finished = False
-    while not finished and not _stop.is_set():
+    while not finished and not _turn.stop.is_set():
         body = _get(http, f"{_lb_user(params['username'], base_url)}/listens", {"count": 1000, "max_ts": before}, _lb_headers(token))
         payload = body.get("payload") or {}
         if not isinstance(payload.get("listens"), list):
@@ -443,5 +439,5 @@ def _run_listenbrainz(job: dict[str, Any], http: Any = None) -> None:
         finished = following <= 0
         progress.save([i.row for i in items if i.row], fresh, {"before": following})
         before = following
-        _stop.wait(PAUSE)
-    progress.finish(_stop.is_set() and not finished)
+        _turn.stop.wait(PAUSE)
+    progress.finish(_turn.stop.is_set() and not finished)

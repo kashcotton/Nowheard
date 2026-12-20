@@ -8,7 +8,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
+import regex
+
 import matching
+import people
 import sources
 import storage
 
@@ -32,7 +35,7 @@ _RE_FEAT_TAIL = re.compile(
 )
 
 
-_rules_cache: dict[str, Any] = {}
+_rules_cache: dict[str, Any] = people.each(dict)
 _executor: Optional[ThreadPoolExecutor] = None
 _executor_lock = threading.Lock()
 _record_lock = threading.Lock()
@@ -42,31 +45,64 @@ def _pool() -> ThreadPoolExecutor:
     global _executor
     with _executor_lock:
         if _executor is None:
-            _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="fanout")
+            _executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="fanout")
         return _executor
 
 
 def _cached_rules() -> list[dict[str, Any]]:
     gen = storage.write_generation()
-    key = (str(storage.DB_PATH), gen)
+    key = (str(storage.db_path()), gen)
     if _rules_cache.get("key") != key:
         _rules_cache["rules"] = storage.list_transformers()
         _rules_cache["key"] = key
     return _rules_cache["rules"]
 
 
-_regex_cache: dict[str, Optional[re.Pattern]] = {}
+RULE_SECONDS = 0.1
+RULE_LENGTH = 300
+_regex_cache: dict[str, Any] = {}
 
 
-def _compile(pattern: str) -> Optional[re.Pattern]:
+def _compile(pattern: str) -> Any:
     if pattern not in _regex_cache:
         if len(_regex_cache) > 256:
             _regex_cache.clear()
         try:
-            _regex_cache[pattern] = re.compile(pattern, re.IGNORECASE)
-        except re.error:
+            _regex_cache[pattern] = regex.compile(pattern, regex.IGNORECASE)
+        except (regex.error, OverflowError, RecursionError):
             _regex_cache[pattern] = None
     return _regex_cache[pattern]
+
+
+def _swap_text(pattern: str, replacement: str, text: str) -> str:
+    rx = _compile(pattern)
+    if rx is None or not text:
+        return text
+    try:
+        return rx.sub(replacement, text[:1000], timeout=RULE_SECONDS).strip()
+    except TimeoutError:
+        _regex_cache[pattern] = None
+        log.warning("A title rule took too long and is being skipped: %s", pattern[:80])
+    except (regex.error, IndexError):
+        pass
+    return text
+
+
+def check_rule(pattern: str, replacement: str) -> str:
+    if len(pattern) > RULE_LENGTH or len(replacement) > RULE_LENGTH:
+        return "That rule is too long."
+    try:
+        rx = regex.compile(pattern, regex.IGNORECASE)
+    except (regex.error, OverflowError, RecursionError) as exc:
+        return f"That rule isn't valid: {exc}"
+    try:
+        for text in ("a" * 60 + "!", "Song Name (Official Video) [HD] " * 6 + "!", " " * 60 + "!"):
+            rx.sub(replacement, text, timeout=RULE_SECONDS)
+    except TimeoutError:
+        return "That rule is too slow. Try a simpler one."
+    except (regex.error, IndexError) as exc:
+        return f"The replacement isn't valid: {exc}"
+    return ""
 
 
 def apply_transformers(
@@ -99,15 +135,12 @@ def apply_transformers(
         field = rule.get("field") or "track"
         if not pat:
             continue
-        rx = _compile(pat)
-        if rx is None:
-            continue
         if field in ("track", "all"):
-            t = rx.sub(repl, t).strip()
+            t = _swap_text(pat, repl, t)
         if field in ("artist", "all"):
-            a = rx.sub(repl, a).strip()
+            a = _swap_text(pat, repl, a)
         if field in ("album", "all"):
-            al = rx.sub(repl, al).strip()
+            al = _swap_text(pat, repl, al)
 
     return (t or track.strip()), (a or artist.strip()), al
 
@@ -115,7 +148,7 @@ def apply_transformers(
 SCROBBLE_CLIENTS = ("lastfm", "listenbrainz", "maloja")
 SPOTIFY_LIVE_WINDOW = 1800
 _echo_lock = threading.Lock()
-_echoes: dict[tuple[str, str], float] = {}
+_echoes: dict[tuple[str, str], float] = people.each(dict)
 
 
 def _int_cfg(cfg: dict[str, str], key: str, default: int, lo: int, hi: int) -> int:
@@ -177,7 +210,7 @@ def _targets(source_base: str, cfg: dict[str, str]) -> list[str]:
 
 
 def _enqueue_spotify(item: sources.SourceTrack, cfg: dict[str, str], recent_window: int) -> bool:
-    if cfg.get("client_spotify_enabled", "1") == "0":
+    if cfg.get("client_spotify_enabled", "1") == "0" or not cfg.get("spotify_sp_dc"):
         return False
     if recent_window > 0 and storage.recently_enqueued(item.track, item.artist, recent_window):
         return False
@@ -332,7 +365,7 @@ def now_playing(
             if client_name == "lastfm":
                 _note_echo("lastfm", norm)
                 _pool().submit(
-                    lastfm_client.update_now_playing,
+                    people.bound(lastfm_client.update_now_playing),
                     cfg["lastfm_api_key"],
                     cfg["lastfm_api_secret"],
                     cfg["lastfm_session_key"],
@@ -345,7 +378,7 @@ def now_playing(
             elif client_name == "listenbrainz":
                 _note_echo("listenbrainz", norm)
                 _pool().submit(
-                    listenbrainz_client.playing_now,
+                    people.bound(listenbrainz_client.playing_now),
                     cfg.get("listenbrainz_token", ""),
                     prepared.artist,
                     prepared.track,
@@ -434,7 +467,7 @@ def scrobble(
     if targets:
         futures = {
             name: _pool().submit(
-                _deliver_to_client,
+                people.bound(_deliver_to_client),
                 name,
                 prepared.track,
                 prepared.artist,
@@ -693,7 +726,7 @@ def process_due_dlq(
 
 
 _listening_lock = threading.Lock()
-_listening: dict[str, Any] = {}
+_listening: dict[str, Any] = people.each(dict)
 
 
 def set_listening(item: sources.SourceTrack, started_at: Optional[float] = None, playing: bool = True) -> None:

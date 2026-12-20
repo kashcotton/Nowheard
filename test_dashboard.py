@@ -408,6 +408,7 @@ class AirScrobbleTests(unittest.TestCase):
         self.assertEqual(spotify_worker.parse_mmss("1:05"), 65)
 
     def test_flask_api_and_webhook(self):
+        storage.set_config("spotify_sp_dc", "test")
         client = app.app.test_client()
         self.assertEqual(client.get("/api/status").status_code, 401)
         self.assertEqual(client.post("/api/scrobble", json={"track": "A", "artist": "B"}).status_code, 401)

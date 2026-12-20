@@ -72,6 +72,7 @@
         <a href="#youtube-music" class="toc-link">Connect YouTube Music</a>
         <a href="#transfer" class="toc-link">Transfer Playlists</a>
         <a href="#lastfm-export" class="toc-link">Export Last.fm</a>
+        <a href="#people" class="toc-link">Share Your Server</a>
         <a href="#env-ref" class="toc-link">Environment Variables</a>
         <a href="#security" class="toc-link">Security, RBAC &amp; RAM</a>
         <a href="#troubleshooting" class="toc-link">Troubleshooting</a>
@@ -499,6 +500,41 @@ environment:
         <p class="text-xs text-ink-2 leading-relaxed">These pages are run by other people, not by Nowheard or Last.fm, and could stop working. Older tools such as lastfm-to-csv now fail with "Pro Required" or "Couldn't find user". Last checked in December 2026.</p>
       </section>
 
+      <section id="people" class="wiki-section surface p-6 sm:p-8 space-y-5">
+        <h2 class="large-title">Share Your Server</h2>
+        <p class="text-sm text-ink-2 leading-relaxed">Everyone on your server gets their own history, Replay, stats, imports, and connections. Nobody can see anyone else's music in the app, including admins.</p>
+        <div class="space-y-4">
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Invite someone</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">Open <b class="text-ink">Account</b>, choose <b class="text-ink">Invite Someone</b>, and send them the link. It works once and lasts 7 days. They pick a username and password, then connect their own music in the Setup Guide.</p>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Share a Plex or Jellyfin server</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">Connect it on the main account and fill in that account's own username in Connections. Then go to <b class="text-ink">Account → Shared Media Server</b> and enter each person's account name. Their plays go to their own history and they have nothing to set up.</p>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Last.fm</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">If the main account has a Last.fm API key and shared secret, everyone uses it. They only sign in to their own Last.fm account.</p>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Spotify</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">Each person adds their own Spotify login, and it stays off until they do. Every player runs its own browser and needs about 1 GB of memory, so only a few run at once. The rest take turns and catch up with shorter plays. Admins can change the number on the Account page. Spotify's rules don't allow automated playing, so an account used this way could be limited.</p>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Forgotten password</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">Choose <b class="text-ink">Reset Password</b> next to their name and send them the link. It works once, for 24 hours.</p>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Remove someone</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">This deletes their account, history, and saved logins. You can keep a copy in the server's <code class="text-ink">data/removed</code> folder.</p>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">What the server's owner can still reach</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">The app keeps people apart, but whoever runs the server can open the files on it. An admin who opens a reset link themselves could also sign in as that person. Only join a server run by someone you trust.</p>
+          </div>
+        </div>
+      </section>
+
       <section id="env-ref" class="wiki-section surface p-6 sm:p-8 space-y-4">
         <h2 class="large-title">Environment Variables Reference</h2>
         <div class="surface-subtle overflow-hidden">
@@ -531,9 +567,9 @@ environment:
         <h2 class="large-title">Security, Multi-User RBAC &amp; Low-RAM Tuning</h2>
         <ul class="space-y-2.5 text-sm text-ink-2 list-disc list-inside leading-relaxed">
           <li><strong class="text-ink">AES-256-GCM At-Rest Encryption:</strong> All stored credentials (<code class="text-ink">apple_private_key</code>, <code class="text-ink">apple_user_token</code>, <code class="text-ink">spotify_sp_dc</code>, <code class="text-ink">lastfm_api_secret</code>, <code class="text-ink">listenbrainz_token</code>, <code class="text-ink">plex_token</code>, <code class="text-ink">jellyfin_api_key</code>, <code class="text-ink">subsonic_password</code>, <code class="text-ink">maloja_api_key</code>, webhook &amp; badge tokens) are encrypted in SQLite with <code class="text-ink">enc:v1:</code> AES-256-GCM.</li>
-          <li><strong class="text-ink">Multi-User &amp; Role-Based Access (<code class="text-ink">/account</code>):</strong> Salted <code class="text-ink">scrypt</code> password hashing (<code class="text-ink">n=16384, r=8, p=1</code>), admin/user roles, username &amp; password changes with instant <code class="text-ink">session_version</code> revocation, and last-admin deletion protection.</li>
+          <li><strong class="text-ink">Multi-User &amp; Role-Based Access (<code class="text-ink">/account</code>):</strong> Salted <code class="text-ink">scrypt</code> password hashing (<code class="text-ink">n=16384, r=8, p=1</code>), one-time invite and reset links, and a separate database file for each person. Changing a password signs out every other device. See <a class="text-accent" href="#people">Share Your Server</a>.</li>
           <li><strong class="text-ink">Hardening:</strong> Sliding-window IP login rate limiter (5 attempts / 15 min), <code class="text-ink">HttpOnly</code> + <code class="text-ink">SameSite=Lax</code> cookies, automatic <code class="text-ink">X-CSRF-Token</code> enforcement, and strict HTTP security headers (HSTS, <code class="text-ink">X-Frame-Options: DENY</code>, <code class="text-ink">nosniff</code>).</li>
-          <li><strong class="text-ink">Low-RAM Profile:</strong> Chrome runs with <code class="text-ink">--renderer-process-limit=2</code> and a 256 MB V8 heap cap; Xvfb runs at 16-bit depth; Gunicorn runs 1 worker with 4 threads.</li>
+          <li><strong class="text-ink">Low-RAM Profile:</strong> Chrome runs with <code class="text-ink">--renderer-process-limit=2</code> and a 256 MB V8 heap cap; Xvfb runs at 16-bit depth; Gunicorn runs 1 worker with 32 threads.</li>
         </ul>
       </section>
 

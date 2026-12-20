@@ -2,7 +2,6 @@
 {% block title %}Your History — {{ app_name }}{% endblock %}
 
 {% block content %}
-{% set is_admin = current_user and current_user.role == 'admin' %}
 <div class="max-w-[640px] mx-auto space-y-8">
   <header>
     <a href="/scrobbles" class="btn-plain !px-0 text-[15px]">‹ Scrobbles</a>
@@ -10,7 +9,6 @@
     <p id="subtitle" class="subhead mt-1 tabular">Bring in years of listening, or take it all with you.</p>
   </header>
 
-  {% if is_admin %}
   <div id="job" aria-live="polite"></div>
 
   <section id="bring-in" aria-labelledby="in-title">
@@ -63,7 +61,6 @@
     </div>
     <p class="group-footer">Plays you already have are skipped. Nothing you import is sent to Last.fm, Spotify, or anywhere else.</p>
   </section>
-  {% endif %}
 
   <section aria-labelledby="out-title">
     <h2 id="out-title" class="title-2 mb-3">Take It With You</h2>
@@ -75,18 +72,15 @@
     <p class="group-footer">Every scrobble is included. Your passwords and connected accounts are not.</p>
   </section>
 
-  {% if is_admin %}
   <section id="past" class="hidden" aria-labelledby="past-title">
     <h2 id="past-title" class="title-2 mb-3">Past Imports</h2>
     <div id="past-list" class="list"></div>
   </section>
-  {% endif %}
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const { esc, number, json, toast } = NH;
-const isAdmin = {{ 'true' if is_admin else 'false' }};
 const KINDS = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz' };
 const MY_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const plural = (n, one, many) => `${number(n)} ${n === 1 ? one : many || one + 's'}`;
@@ -176,7 +170,6 @@ async function refresh() {
   const d = await json('/api/import');
   jobs = d.items || [];
   if (d.plays) $('subtitle').textContent = `${plural(d.plays, 'scrobble')} saved here.`;
-  if (!isAdmin) return;
   const busy = jobs.find((j) => j.status === 'running' || j.status === 'scanning');
   const top = jobs[0];
   const recent = top && top.id !== dismissed && top.status !== 'undone' && (top.status !== 'done' || Date.now() / 1000 - top.updated_at < 120);
@@ -238,50 +231,48 @@ async function upload(list) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-if (isAdmin) {
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-act]');
-    if (!b) return;
-    b.disabled = true;
-    act(Number(b.dataset.id || $('job').dataset.id), b.dataset.act).finally(() => { b.disabled = false; });
-  });
-  $('job').addEventListener('change', async (e) => {
-    if (e.target.id !== 'zone') return;
-    const d = await call(Number($('job').dataset.id), 'columns', { zone: e.target.value });
-    if (!d.ok) toast(d.error, false);
-    shown = '';
-    refresh();
-  });
-  $('files').addEventListener('change', (e) => upload(e.target.files));
-  ['dragover', 'dragenter'].forEach((n) => $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.add('border-accent'); }));
-  ['dragleave', 'drop'].forEach((n) => $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.remove('border-accent'); }));
-  $('drop').addEventListener('drop', (e) => upload(e.dataTransfer.files));
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  b.disabled = true;
+  act(Number(b.dataset.id || $('job').dataset.id), b.dataset.act).finally(() => { b.disabled = false; });
+});
+$('job').addEventListener('change', async (e) => {
+  if (e.target.id !== 'zone') return;
+  const d = await call(Number($('job').dataset.id), 'columns', { zone: e.target.value });
+  if (!d.ok) toast(d.error, false);
+  shown = '';
+  refresh();
+});
+$('files').addEventListener('change', (e) => upload(e.target.files));
+['dragover', 'dragenter'].forEach((n) => $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.add('border-accent'); }));
+['dragleave', 'drop'].forEach((n) => $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.remove('border-accent'); }));
+$('drop').addEventListener('drop', (e) => upload(e.dataTransfer.files));
 
-  document.querySelectorAll('[data-online]').forEach((form) => form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const err = form.querySelector('[data-error]');
-    const go = form.querySelector('button');
-    const body = { source: form.dataset.online, ...Object.fromEntries(new FormData(form)) };
-    problem(err, '');
-    go.disabled = true;
-    try {
-      const found = await json('/api/import', { method: 'POST', body: { ...body, preview: true } });
-      if (!found.ok) return problem(err, found.error || 'Couldn’t reach that account.');
-      if (!found.plays) return problem(err, 'That account has no public listening history.');
-      if (!await NH.ask({ title: `${plural(found.plays, 'play')} found`, text: 'Plays you already have are skipped.', action: 'Import' })) return;
-      const d = await json('/api/import', { method: 'POST', body });
-      if (!d.ok) return problem(err, d.error);
-      await refresh();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } finally { go.disabled = false; }
-  }));
-  json('/api/setup/state').then((st) => {
-    const v = st.values || {};
-    document.querySelector('[data-online=lastfm] [name=username]').value = v.lastfm_username || '';
-    document.querySelector('[data-online=listenbrainz] [name=username]').value = v.listenbrainz_username || '';
-    if (v.lastfm_api_key_set) document.querySelector('[name=api_key]').placeholder = 'Saved';
-  });
-}
+document.querySelectorAll('[data-online]').forEach((form) => form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = form.querySelector('[data-error]');
+  const go = form.querySelector('button');
+  const body = { source: form.dataset.online, ...Object.fromEntries(new FormData(form)) };
+  problem(err, '');
+  go.disabled = true;
+  try {
+    const found = await json('/api/import', { method: 'POST', body: { ...body, preview: true } });
+    if (!found.ok) return problem(err, found.error || 'Couldn’t reach that account.');
+    if (!found.plays) return problem(err, 'That account has no public listening history.');
+    if (!await NH.ask({ title: `${plural(found.plays, 'play')} found`, text: 'Plays you already have are skipped.', action: 'Import' })) return;
+    const d = await json('/api/import', { method: 'POST', body });
+    if (!d.ok) return problem(err, d.error);
+    await refresh();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } finally { go.disabled = false; }
+}));
+json('/api/setup/state').then((st) => {
+  const v = st.values || {};
+  document.querySelector('[data-online=lastfm] [name=username]').value = v.lastfm_username || '';
+  document.querySelector('[data-online=listenbrainz] [name=username]').value = v.listenbrainz_username || '';
+  if (v.lastfm_api_key_set) document.querySelector('[name=api_key]').placeholder = 'Saved';
+});
 refresh();
 </script>
 {% endblock %}

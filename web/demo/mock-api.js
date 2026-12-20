@@ -804,28 +804,39 @@
       saveState(state);
       return jsonResp({ ok: true });
     }
+    if (p === '/api/invites' && method === 'POST') {
+      state.invites = [...(state.invites || []), { id: String(Date.now()), role: 'user', expires_at: Math.floor(Date.now() / 1000) + 7 * 86400 }];
+      saveState(state);
+      return jsonResp({ ok: true, link: '/join/this-is-only-a-demo', expires_at: state.invites[state.invites.length - 1].expires_at });
+    }
+    if (p.startsWith('/api/invites/') && method === 'DELETE') {
+      state.invites = (state.invites || []).filter((i) => i.id !== p.split('/').pop());
+      saveState(state);
+      return jsonResp({ ok: true });
+    }
+    if (p === '/api/players') {
+      state.players = body.limit;
+      saveState(state);
+      return jsonResp({ ok: true, limit: body.limit });
+    }
     if (p === '/api/users') {
-      if (method === 'POST') {
-        state.users.push({ id: Date.now(), username: body.username || 'newuser', role: body.role || 'user', created_at: new Date().toISOString(), last_login: null });
-        saveState(state);
-        return jsonResp({ ok: true });
-      }
-      return jsonResp({ items: state.users });
+      return jsonResp({
+        items: state.users.map((u, i) => ({ ...u, main: i === 0, you: i === 0, shared: { plex: '', jellyfin: '', ...(u.shared || {}) } })),
+        invites: state.invites || [],
+        servers: ['plex'],
+        players: { limit: state.players || 1, most: 6, suggested: 1 },
+      });
     }
-    if (p.startsWith('/api/users/') && method === 'DELETE') {
-      const id = Number(p.split('/').pop());
-      state.users = state.users.filter(u => u.id !== id);
-      saveState(state);
-      return jsonResp({ ok: true });
-    }
-    if (p.startsWith('/api/users/') && p.endsWith('/role')) {
+    if (p.startsWith('/api/users/')) {
       const id = Number(p.split('/')[3]);
-      const u = state.users.find(x => x.id === id);
-      if (u) u.role = body.role || 'user';
+      const u = state.users.find((x) => x.id === id);
+      if (method === 'DELETE') state.users = state.users.filter((x) => x.id !== id);
+      else if (p.endsWith('/role') && u) u.role = body.role || 'user';
+      else if (p.endsWith('/shared') && u) u.shared = { ...(u.shared || {}), [body.server]: body.name };
+      else if (p.endsWith('/reset')) return jsonResp({ ok: true, link: '/join/this-is-only-a-demo', expires_at: Math.floor(Date.now() / 1000) + 86400 });
       saveState(state);
       return jsonResp({ ok: true });
     }
-    if (p.startsWith('/api/users/') && p.endsWith('/password')) return jsonResp({ ok: true });
     if (p === '/api/account/profile') return jsonResp({ ok: true, username: body.username || 'demo' });
 
     return jsonResp({ ok: true });

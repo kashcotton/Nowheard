@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import os
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
@@ -12,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+import people
 import security
 import songkeys
 
@@ -138,28 +142,60 @@ _local = threading.local()
 _cfg_lock = threading.Lock()
 _cfg_cache: dict[str, Any] = {}
 _db_epoch = 0
-_write_gen = 0
+_write_gens: dict[str, int] = {}
+_prepare_lock = threading.RLock()
+_prepared: set[str] = set()
 _status_lock = threading.Lock()
-_status: dict[str, Any] = {}
+_status: dict[str, Any] = people.each(dict)
+OPEN_PER_THREAD = 2
+
+SHARED_GROUPS = (
+    ("lastfm_api_key", "lastfm_api_secret"),
+    ("apple_mode", "apple_auth_server", "apple_team_id", "apple_key_id", "apple_private_key", "apple_dev_token"),
+    ("spotify_client_id", "spotify_client_secret"),
+    ("tidal_client_id",),
+    ("discord_client_id",),
+)
+SHARED_KEYS = {key: group for group in SHARED_GROUPS for key in group}
+SHARED_SERVERS = {
+    "plex": ("plex_url", "plex_token"),
+    "jellyfin": ("jellyfin_url", "jellyfin_api_key"),
+}
 
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def db_path(space: Optional[str] = None) -> Path:
+    space = people.current() if space is None else space
+    if space == people.MAIN:
+        return DB_PATH
+    if not people.valid(space):
+        raise people.NotSignedIn("That account doesn't exist.")
+    return DB_PATH.parent / "people" / f"{space}.db"
+
+
+def files_folder() -> Path:
+    if people.is_main():
+        return DB_PATH.parent
+    return DB_PATH.parent / "people" / people.current()
+
+
 def write_generation() -> int:
-    return _write_gen
+    return _write_gens.get(str(db_path()), 0)
 
 
 def reset_connections() -> None:
     global _db_epoch
     _db_epoch += 1
-    _invalidate_config()
+    with _cfg_lock:
+        _cfg_cache.clear()
 
 
-def _open_connection() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15, check_same_thread=False)
+def _open_connection(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=15, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=15000")
     conn.execute("PRAGMA synchronous=NORMAL")
@@ -168,29 +204,46 @@ def _open_connection() -> sqlite3.Connection:
     return conn
 
 
-def _thread_connection() -> sqlite3.Connection:
-    key = (str(DB_PATH), _db_epoch)
-    conn = getattr(_local, "conn", None)
-    if conn is not None and getattr(_local, "key", None) == key:
-        return conn
-    if conn is not None:
-        try:
-            conn.close()
-        except Exception:
-            pass
-    conn = _open_connection()
-    _local.conn = conn
-    _local.key = key
-    _local.depth = 0
-    return conn
+class _Open:
+    __slots__ = ("conn", "epoch", "depth")
+
+    def __init__(self, conn: sqlite3.Connection, epoch: int) -> None:
+        self.conn = conn
+        self.epoch = epoch
+        self.depth = 0
+
+
+def _close_quietly(conn: sqlite3.Connection) -> None:
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+def _thread_connection(path: Path) -> _Open:
+    opened = getattr(_local, "opened", None)
+    if opened is None:
+        opened = _local.opened = {}
+    key = str(path)
+    entry = opened.pop(key, None)
+    if entry is not None and entry.epoch != _db_epoch and not entry.depth:
+        _close_quietly(entry.conn)
+        entry = None
+    if entry is None:
+        entry = _Open(_open_connection(path), _db_epoch)
+    opened[key] = entry
+    if len(opened) > OPEN_PER_THREAD:
+        for old in [k for k, e in opened.items() if not e.depth and k != key][: len(opened) - OPEN_PER_THREAD]:
+            _close_quietly(opened.pop(old).conn)
+    return entry
 
 
 @contextmanager
-def connect_db():
-    global _write_gen
-    conn = _thread_connection()
-    outer = getattr(_local, "depth", 0) == 0
-    _local.depth = getattr(_local, "depth", 0) + 1
+def _connect(path: Path):
+    entry = _thread_connection(path)
+    conn = entry.conn
+    outer = entry.depth == 0
+    entry.depth += 1
     before = conn.total_changes if outer else 0
     try:
         yield conn
@@ -201,9 +254,35 @@ def connect_db():
             conn.rollback()
         raise
     finally:
-        _local.depth -= 1
+        entry.depth -= 1
         if outer and conn.total_changes != before:
-            _write_gen += 1
+            _write_gens[str(path)] = _write_gens.get(str(path), 0) + 1
+
+
+def connect_db():
+    path = db_path()
+    if path != DB_PATH and str(path) not in _prepared:
+        _prepare_person(path)
+    return _connect(path)
+
+
+def connect_main():
+    return _connect(DB_PATH)
+
+
+def _prepare_person(path: Path) -> None:
+    with _prepare_lock:
+        if str(path) in _prepared:
+            return
+        _prepared.add(str(path))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(path.parent, 0o700)
+            _set_up_tables()
+            os.chmod(path, 0o600)
+        except BaseException:
+            _prepared.discard(str(path))
+            raise
 
 
 RENAMED_DEFAULTS = (
@@ -216,6 +295,38 @@ RENAMED_DEFAULTS = (
 def db_init() -> None:
     reset_connections()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _set_up_tables()
+    if people.is_main():
+        _separate_people()
+
+
+def _separate_people() -> None:
+    with connect_main() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS invites (
+                code_hash  TEXT PRIMARY KEY,
+                role       TEXT NOT NULL DEFAULT 'user',
+                user_id    INTEGER NOT NULL DEFAULT 0,
+                expires_at INTEGER NOT NULL
+            )
+            """
+        )
+        if "space" in {r["name"] for r in conn.execute("PRAGMA table_info(users)")}:
+            return
+        accounts = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+    if accounts:
+        log.info("Giving every account its own history. Safety backup saved to %s", save_copy("before-separate-accounts"))
+    with connect_main() as conn:
+        conn.execute("ALTER TABLE users ADD COLUMN space TEXT")
+        rows = conn.execute("SELECT id FROM users ORDER BY role != 'admin', id").fetchall()
+        for i, row in enumerate(rows):
+            conn.execute("UPDATE users SET space = ? WHERE id = ?", (secrets.token_hex(8) if i else people.MAIN, row["id"]))
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_space ON users(space)")
+
+
+def _set_up_tables() -> None:
+    main = people.is_main()
     with connect_db() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(
@@ -606,7 +717,7 @@ def db_init() -> None:
                 "SELECT value FROM config WHERE key = ?", (token_key,)
             ).fetchone()
             if not existing_token or not existing_token["value"]:
-                token = os.getenv(env_name) or secrets.token_hex(20)
+                token = (os.getenv(env_name) if main else "") or secrets.token_hex(20)
                 stored_tok = security.encrypt_value(token, DB_PATH.parent)
                 conn.execute(
                     "INSERT INTO config (key, value) VALUES (?, ?) "
@@ -669,7 +780,7 @@ def _rekey_library(conn: sqlite3.Connection) -> None:
 
 
 def copy_database(target: Path) -> None:
-    src = sqlite3.connect(str(DB_PATH), timeout=15)
+    src = sqlite3.connect(str(db_path()), timeout=15)
     try:
         dst = sqlite3.connect(str(target))
         try:
@@ -682,7 +793,7 @@ def copy_database(target: Path) -> None:
 
 
 def save_copy(label: str, keep: int = 0) -> Path:
-    folder = DB_PATH.parent / "backups"
+    folder = files_folder() / "backups"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{label}-{datetime.now():%Y%m%d-%H%M%S-%f}.db"
     partial = target.with_suffix(".partial")
@@ -698,30 +809,33 @@ def save_copy(label: str, keep: int = 0) -> Path:
 
 
 def replace_database(source: Path) -> None:
-    global _write_gen
+    path = db_path()
     src = sqlite3.connect(str(source))
     try:
-        dst = sqlite3.connect(str(DB_PATH), timeout=30)
+        dst = sqlite3.connect(str(path), timeout=30)
         try:
             src.backup(dst)
         finally:
             dst.close()
     finally:
         src.close()
-    _write_gen += 1
+    _write_gens[str(path)] = _write_gens.get(str(path), 0) + 1
     reset_connections()
 
 
 def _invalidate_config() -> None:
     with _cfg_lock:
-        _cfg_cache.clear()
+        _cfg_cache.pop(str(db_path()), None)
 
 
 def _stored_config() -> tuple[dict[str, str], dict[str, str]]:
-    key = (str(DB_PATH), _db_epoch)
+    key = str(db_path())
     with _cfg_lock:
-        if _cfg_cache.get("key") == key:
-            return _cfg_cache["raw"], _cfg_cache["plain"]
+        hit = _cfg_cache.get(key)
+        if hit and hit[0] == _db_epoch:
+            return hit[1], hit[2]
+    epoch = _db_epoch
+    generation = write_generation()
     with connect_db() as conn:
         raw = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
     plain: dict[str, str] = {}
@@ -730,9 +844,26 @@ def _stored_config() -> tuple[dict[str, str], dict[str, str]]:
             plain[k] = security.decrypt_value(v, DB_PATH.parent)
         else:
             plain[k] = v
-    with _cfg_lock:
-        _cfg_cache.update({"key": key, "raw": raw, "plain": plain})
+    if generation == write_generation():
+        with _cfg_lock:
+            _cfg_cache[key] = (epoch, raw, plain)
     return raw, plain
+
+
+def _main_value(key: str) -> str:
+    with people.acting_as(people.MAIN):
+        return get_config(key)
+
+
+def _inherited(key: str, plain: dict[str, str]) -> str:
+    group = SHARED_KEYS.get(key)
+    if not group or any(plain.get(k) for k in group):
+        return ""
+    return _main_value(key)
+
+
+def own_value(key: str) -> str:
+    return _stored_config()[1].get(key, "")
 
 
 def get_config(key: str, default: str = "") -> str:
@@ -740,12 +871,40 @@ def get_config(key: str, default: str = "") -> str:
     val = plain.get(key, "")
     if val:
         return val
+    if not people.is_main():
+        return _inherited(key, plain) or default or DEFAULTS.get(key, "")
     env_key = ENV_MAP.get(key)
     if env_key:
         env_val = os.getenv(env_key, "")
         if env_val:
             return env_val
     return default or DEFAULTS.get(key, "")
+
+
+def shared_accounts(kind: str) -> dict[str, str]:
+    try:
+        return dict(json.loads(_main_value(f"{kind}_people") or "{}"))
+    except ValueError:
+        return {}
+
+
+def set_shared_account(kind: str, space: str, name: str) -> None:
+    names = shared_accounts(kind)
+    names.pop(space, None)
+    if name:
+        names[space] = name
+    with people.acting_as(people.MAIN):
+        set_config(f"{kind}_people", json.dumps(names))
+
+
+def shared_server(kind: str) -> dict[str, str]:
+    if people.is_main() or own_value(SHARED_SERVERS[kind][0]):
+        return {}
+    name = shared_accounts(kind).get(people.current(), "")
+    if not name or _main_value(f"{kind}_enabled") != "1" or not _main_value(f"{kind}_user"):
+        return {}
+    shared = {key: _main_value(key) for key in SHARED_SERVERS[kind]}
+    return {**shared, f"{kind}_user": name, f"{kind}_enabled": "1"} if all(shared.values()) else {}
 
 
 def set_config(key: str, value: str) -> None:
@@ -767,9 +926,11 @@ def set_config(key: str, value: str) -> None:
 
 def get_all_config() -> dict[str, str]:
     _, plain = _stored_config()
-    result: dict[str, str] = {}
-    for key, env in ENV_MAP.items():
-        result[key] = plain.get(key) or os.getenv(env) or DEFAULTS.get(key, "")
+    if people.is_main():
+        return {key: plain.get(key) or os.getenv(env) or DEFAULTS.get(key, "") for key, env in ENV_MAP.items()}
+    result = {key: plain.get(key) or _inherited(key, plain) or DEFAULTS.get(key, "") for key in ENV_MAP}
+    for kind in SHARED_SERVERS:
+        result.update(shared_server(kind))
     return result
 
 
@@ -1002,6 +1163,23 @@ def claim_latest_pending() -> Optional[dict[str, Any]]:
         item = dict(row)
         item["status"] = "playing"
         return item
+
+
+def claim_next_heard(oldest_hours: int = 24) -> Optional[dict[str, Any]]:
+    now = datetime.now(timezone.utc)
+    while True:
+        item = claim_next_pending()
+        if not item:
+            return None
+        queued = datetime.fromisoformat(item["created_at"])
+        age = (now - queued).total_seconds()
+        length = int(item.get("duration") or 240)
+        if age > oldest_hours * 3600:
+            finish_queue_item(item["id"], "skipped", error="Too old to catch up")
+        elif age > length + 120 and not play_exists(songkeys.song_key(item["artist"], item["track"]), int(queued.timestamp()), length + 120):
+            finish_queue_item(item["id"], "skipped", error="Not played long enough")
+        else:
+            return item
 
 
 def reset_stale_playing() -> None:
@@ -1649,12 +1827,12 @@ def prune_old_records(days: int = 90) -> int:
 
 
 def ensure_default_admin(username: str, password: str) -> None:
-    with connect_db() as conn:
+    with connect_main() as conn:
         count = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
         if count == 0:
             conn.execute(
-                "INSERT INTO users (username, password_hash, role, session_version, created_at) "
-                "VALUES (?, ?, 'admin', 1, ?)",
+                "INSERT INTO users (username, password_hash, role, session_version, created_at, space) "
+                "VALUES (?, ?, 'admin', 1, ?, '')",
                 (username.strip() or "admin", security.hash_password(password), utc_now()),
             )
 
@@ -1663,7 +1841,7 @@ def authenticate_user(username: str, password: str) -> Optional[dict[str, Any]]:
     clean = (username or "").strip()
     if not clean or not password:
         return None
-    with connect_db() as conn:
+    with connect_main() as conn:
         row = conn.execute(
             "SELECT * FROM users WHERE lower(username) = lower(?)", (clean,)
         ).fetchone()
@@ -1674,29 +1852,30 @@ def authenticate_user(username: str, password: str) -> Optional[dict[str, Any]]:
             "id": row["id"],
             "username": row["username"],
             "role": row["role"],
+            "space": row["space"],
             "session_version": row["session_version"],
         }
 
 
 def get_user_by_id(user_id: int) -> Optional[dict[str, Any]]:
-    with connect_db() as conn:
+    with connect_main() as conn:
         row = conn.execute(
-            "SELECT id, username, role, session_version, created_at, last_login FROM users WHERE id = ?",
+            "SELECT id, username, role, session_version, created_at, last_login, space FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
     return dict(row) if row else None
 
 
 def verify_user_password(user_id: int, password: str) -> bool:
-    with connect_db() as conn:
+    with connect_main() as conn:
         row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
     return bool(row and security.verify_password(password, row["password_hash"]))
 
 
 def list_users() -> list[dict[str, Any]]:
-    with connect_db() as conn:
+    with connect_main() as conn:
         rows = conn.execute(
-            "SELECT id, username, role, created_at, last_login FROM users ORDER BY id ASC"
+            "SELECT id, username, role, created_at, last_login, space FROM users ORDER BY id ASC"
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -1708,25 +1887,27 @@ def create_user(username: str, password: str, role: str = "user") -> dict[str, A
     if len(password or "") < 8:
         raise ValueError("Password must be at least 8 characters.")
     role_val = "admin" if role == "admin" else "user"
-    with connect_db() as conn:
+    with connect_main() as conn:
         existing = conn.execute(
             "SELECT 1 FROM users WHERE lower(username) = lower(?)", (clean,)
         ).fetchone()
         if existing:
-            raise ValueError("Username already exists.")
+            raise ValueError("That username is taken.")
+        taken = conn.execute("SELECT 1 FROM users WHERE space = ''").fetchone()
+        space = secrets.token_hex(8) if taken else people.MAIN
         cur = conn.execute(
-            "INSERT INTO users (username, password_hash, role, session_version, created_at) "
-            "VALUES (?, ?, ?, 1, ?)",
-            (clean, security.hash_password(password), role_val, utc_now()),
+            "INSERT INTO users (username, password_hash, role, session_version, created_at, space) "
+            "VALUES (?, ?, ?, 1, ?, ?)",
+            (clean, security.hash_password(password), role_val, utc_now(), space),
         )
-        return {"id": int(cur.lastrowid), "username": clean, "role": role_val}
+        return {"id": int(cur.lastrowid), "username": clean, "role": role_val, "space": space}
 
 
 def update_username(user_id: int, new_username: str) -> str:
     clean = (new_username or "").strip()
     if len(clean) < 2 or len(clean) > 48:
         raise ValueError("Username must be between 2 and 48 characters.")
-    with connect_db() as conn:
+    with connect_main() as conn:
         existing = conn.execute(
             "SELECT id FROM users WHERE lower(username) = lower(?) AND id != ?", (clean, user_id)
         ).fetchone()
@@ -1739,7 +1920,7 @@ def update_username(user_id: int, new_username: str) -> str:
 def update_password(user_id: int, new_password: str) -> int:
     if len(new_password or "") < 8:
         raise ValueError("Password must be at least 8 characters.")
-    with connect_db() as conn:
+    with connect_main() as conn:
         conn.execute(
             "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
             (security.hash_password(new_password), user_id),
@@ -1750,8 +1931,13 @@ def update_password(user_id: int, new_password: str) -> int:
 
 def update_user_role(user_id: int, role: str) -> None:
     role_val = "admin" if role == "admin" else "user"
-    with connect_db() as conn:
+    with connect_main() as conn:
+        found = conn.execute("SELECT space FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not found:
+            raise ValueError("That person doesn't exist.")
         if role_val != "admin":
+            if found["space"] == people.MAIN:
+                raise ValueError("The main account is always an admin.")
             admins = conn.execute(
                 "SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND id != ?", (user_id,)
             ).fetchone()["c"]
@@ -1763,18 +1949,144 @@ def update_user_role(user_id: int, role: str) -> None:
         )
 
 
-def delete_user(user_id: int) -> None:
-    with connect_db() as conn:
-        row = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+def delete_user(user_id: int, keep_file: bool = False) -> str:
+    with connect_main() as conn:
+        row = conn.execute("SELECT role, space, username FROM users WHERE id = ?", (user_id,)).fetchone()
         if not row:
             raise ValueError("User not found.")
+        if row["space"] == people.MAIN:
+            raise ValueError("The main account can't be removed.")
         if row["role"] == "admin":
             admins = conn.execute(
                 "SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND id != ?", (user_id,)
             ).fetchone()["c"]
             if admins == 0:
                 raise ValueError("Cannot delete the last admin account.")
+    if keep_file:
+        _keep_file(row["space"], row["username"])
+    with connect_main() as conn:
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        conn.execute("DELETE FROM invites WHERE user_id = ?", (user_id,))
+    for kind in SHARED_SERVERS:
+        set_shared_account(kind, row["space"], "")
+    _erase(row["space"])
+    return row["space"]
+
+
+INVITE_DAYS = 7
+RESET_HOURS = 24
+
+
+def _code_hash(code: str) -> str:
+    return hashlib.sha256((code or "").strip().encode()).hexdigest()
+
+
+def create_invite(role: str = "user", user_id: int = 0) -> dict[str, Any]:
+    code = secrets.token_urlsafe(24)
+    expires = int(time.time()) + (RESET_HOURS * 3600 if user_id else INVITE_DAYS * 86400)
+    with connect_main() as conn:
+        conn.execute("DELETE FROM invites WHERE expires_at < ? OR (user_id > 0 AND user_id = ?)", (int(time.time()), user_id))
+        conn.execute(
+            "INSERT INTO invites (code_hash, role, user_id, expires_at) VALUES (?, ?, ?, ?)",
+            (_code_hash(code), "admin" if role == "admin" else "user", int(user_id), expires),
+        )
+    return {"code": code, "expires_at": expires}
+
+
+def get_invite(code: str) -> Optional[dict[str, Any]]:
+    with connect_main() as conn:
+        row = conn.execute("SELECT * FROM invites WHERE code_hash = ? AND expires_at > ?", (_code_hash(code), int(time.time()))).fetchone()
+    return dict(row) if row else None
+
+
+def list_invites() -> list[dict[str, Any]]:
+    with connect_main() as conn:
+        rows = conn.execute("SELECT code_hash, role, expires_at FROM invites WHERE user_id = 0 AND expires_at > ? ORDER BY expires_at", (int(time.time()),)).fetchall()
+    return [{"id": r["code_hash"][:16], "role": r["role"], "expires_at": r["expires_at"]} for r in rows]
+
+
+def cancel_invite(invite_id: str) -> None:
+    with connect_main() as conn:
+        conn.execute("DELETE FROM invites WHERE user_id = 0 AND substr(code_hash, 1, 16) = ?", (invite_id,))
+
+
+def _spend_invite(code: str) -> dict[str, Any]:
+    invite = get_invite(code)
+    with connect_main() as conn:
+        spent = conn.execute("DELETE FROM invites WHERE code_hash = ?", (_code_hash(code),)).rowcount
+    if not invite or not spent:
+        raise ValueError("This link has expired or was already used. Ask for a new one.")
+    return invite
+
+
+def _return_invite(code: str, invite: dict[str, Any]) -> None:
+    with connect_main() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO invites (code_hash, role, user_id, expires_at) VALUES (?, ?, ?, ?)",
+            (_code_hash(code), invite["role"], invite["user_id"], invite["expires_at"]),
+        )
+
+
+def join(code: str, username: str, password: str) -> None:
+    invite = _spend_invite(code)
+    try:
+        if invite["user_id"]:
+            update_password(invite["user_id"], password)
+        else:
+            create_user(username, password, role=invite["role"])
+    except ValueError:
+        _return_invite(code, invite)
+        raise
+
+
+def _keep_file(space: str, name: str) -> Path:
+    folder = DB_PATH.parent / "removed"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    safe = "".join(c if c.isalnum() else "-" for c in name)[:40] or "person"
+    target = folder / f"{safe}-{datetime.now():%Y%m%d-%H%M%S}.db"
+    with people.acting_as(space):
+        with connect_db():
+            pass
+        copy_database(target)
+    return target
+
+
+def _erase(space: str) -> None:
+    if space == people.MAIN:
+        return
+    path = db_path(space)
+    with people.acting_as(space):
+        folder = files_folder()
+    reset_connections()
+    _prepared.discard(str(path))
+    people.forget(space)
+    for end in ("", "-wal", "-shm"):
+        Path(str(path) + end).unlink(missing_ok=True)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def spaces() -> list[str]:
+    with connect_main() as conn:
+        found = [r["space"] for r in conn.execute("SELECT space FROM users ORDER BY id")]
+    return [people.MAIN] + [s for s in found if s]
+
+
+def username_here() -> str:
+    with connect_main() as conn:
+        row = conn.execute("SELECT username FROM users WHERE space = ?", (people.current(),)).fetchone()
+    return row["username"] if row else ""
+
+
+def space_for_token(provided: str, key: str) -> Optional[str]:
+    if not provided:
+        return None
+    match = None
+    for space in spaces():
+        with people.acting_as(space):
+            expected = get_config(key)
+        if expected and hmac.compare_digest(provided.encode(), expected.encode()) and match is None:
+            match = space
+    return match
 
 
 def library_stats() -> dict[str, int]:
@@ -2035,7 +2347,7 @@ def list_endpoint_stats() -> dict[str, dict[str, Any]]:
 
 
 def user_count() -> int:
-    with connect_db() as conn:
+    with connect_main() as conn:
         row = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()
     return int(row["c"] or 0)
 
@@ -2326,7 +2638,7 @@ def get_artist_images(names: list[str]) -> dict[str, dict[str, Any]]:
     keys = sorted({artist_key(n) for n in names if n})
     if not keys:
         return {}
-    with connect_db() as conn:
+    with connect_main() as conn:
         rows = conn.execute(
             f"SELECT key, url, checked_at FROM artist_images WHERE key IN ({','.join('?' * len(keys))})", keys
         ).fetchall()
@@ -2337,7 +2649,7 @@ def save_artist_image(name: str, url: str) -> None:
     key = artist_key(name)
     if not key:
         return
-    with connect_db() as conn:
+    with connect_main() as conn:
         conn.execute(
             "INSERT INTO artist_images (key, name, url, checked_at) VALUES (?, ?, ?, ?) "
             "ON CONFLICT(key) DO UPDATE SET name = excluded.name, url = excluded.url, checked_at = excluded.checked_at",

@@ -83,9 +83,12 @@ class TransferCase(StorageCase):
     def setUp(self):
         super().setUp()
         self.target = Target()
-        before = dict(transfer._services)
-        transfer.setup({"origin": Origin(), "target": self.target, "file": services.File()})
-        self.addCleanup(transfer.setup, before)
+        before = dict(transfer.available())
+        mine = {"origin": Origin(), "target": self.target, "file": services.File()}
+        transfer._services.clear()
+        transfer._services.update(mine)
+        self.addCleanup(transfer._services.update, before)
+        self.addCleanup(transfer._services.clear)
         self.addCleanup(transfer.wait)
 
     def begin(self, kind="playlist", dest="target", **extra):
@@ -499,8 +502,9 @@ class RouteTests(TransferCase):
         self.assertEqual(c.post("/api/transfer", json={"source": "file", "dest": "target", "text": ""}, headers=h).status_code, 400)
         self.assertEqual(c.post("/api/transfer", json={"dest": "target", "link": "https://evil.test/"}, headers=h).status_code, 400)
         user = self.client("user")
-        self.assertIn(user.get("/api/transfer").status_code, (302, 401, 403))
-        self.assertNotIn("/transfer", user.get("/library").get_data(as_text=True))
+        self.assertEqual(user.get("/api/transfer").json["items"], [])
+        self.assertFalse(user.get(base).json["ok"])
+        self.assertIn('href="/transfer"', user.get("/library").get_data(as_text=True))
 
 
 if __name__ == "__main__":

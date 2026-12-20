@@ -48,6 +48,7 @@ class ScrobblerTestBase(unittest.TestCase):
         db_patch.start()
         self.addCleanup(db_patch.stop)
         storage.db_init()
+        storage.set_config("spotify_sp_dc", "test")
         self.cfg = dict(storage.get_all_config())
 
 
@@ -162,6 +163,12 @@ class PlayTrackerTests(ScrobblerTestBase):
 
 
 class PipelineTests(ScrobblerTestBase):
+    def test_nothing_queues_for_spotify_without_a_login(self):
+        lfm, lb, mlj = self._clients()
+        cfg = {**self.cfg, "spotify_sp_dc": ""}
+        self.assertFalse(pipeline.now_playing(_session("Nights"), cfg, lfm, lb, mlj)["queued_spotify"])
+        self.assertEqual(storage.queue_stats()["pending"], 0)
+
     def _clients(self):
         lfm = Mock(spec=sources.LastFmClient)
         lb = Mock(spec=sources.ListenBrainzClient)

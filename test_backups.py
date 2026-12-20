@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import app
 import backups
+import people
 import security
 import storage
 from test_import import T0, StorageCase, key
@@ -68,7 +69,7 @@ class BackupTests(StorageCase):
                     errors.append(repr(exc))
                 time.sleep(0.001)
 
-        threads = [threading.Thread(target=work, args=(w,)) for w in (True, False, False)]
+        threads = [people.thread(work, "plays", (w,)) for w in (True, False, False)]
         for t in threads:
             t.start()
         time.sleep(0.1)
@@ -209,9 +210,10 @@ class EveryPlayCountsTests(StorageCase):
             pass
 
         with patch.object(app, "_active_pollers", return_value=[]), patch.object(app.pipeline, "process_due_dlq", return_value=0) as retry, \
-                patch.object(app._restart_event, "wait", side_effect=[None, None, Stop]):
+                patch.object(app._poll_wakeup, "wait", side_effect=[None, None, Stop]):
             with self.assertRaises(Stop):
                 app.source_poller_loop()
+            app._schedule.finish()
         retry.assert_called_once()
 
 

@@ -2,7 +2,6 @@
 {% block title %}Scrobbles — {{ app_name }}{% endblock %}
 
 {% block content %}
-{% set is_admin = current_user and current_user.role == 'admin' %}
 <div class="space-y-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
     <div>
@@ -30,7 +29,7 @@
     <div class="flex items-center justify-between mb-4">
       <button type="button" class="btn-plain" data-close>Cancel</button>
       <h2 id="edit-title" class="text-[17px] font-semibold">Scrobble</h2>
-      <button type="button" id="edit-save" class="btn-plain font-semibold" {% if not is_admin %}disabled{% endif %}>Save</button>
+      <button type="button" id="edit-save" class="btn-plain font-semibold">Save</button>
     </div>
     <div class="flex items-center gap-4 mb-5">
       <img id="edit-art" src="" alt="" class="artwork w-16 h-16">
@@ -40,28 +39,25 @@
       </div>
     </div>
     <div class="list !shadow-none bg-fill">
-      <label class="row"><span class="w-16 shrink-0 text-ink-2">Song</span><input id="edit-track" required aria-required="true" aria-describedby="edit-error" class="flex-1 min-w-0 bg-transparent outline-none" {% if not is_admin %}readonly{% endif %}></label>
-      <label class="row"><span class="w-16 shrink-0 text-ink-2">Artist</span><input id="edit-artist" required aria-required="true" aria-describedby="edit-error" class="flex-1 min-w-0 bg-transparent outline-none" {% if not is_admin %}readonly{% endif %}></label>
-      <label class="row"><span class="w-16 shrink-0 text-ink-2">Album</span><input id="edit-album" class="flex-1 min-w-0 bg-transparent outline-none" placeholder="Optional" {% if not is_admin %}readonly{% endif %}></label>
-      <label class="row"><span class="w-16 shrink-0 text-ink-2">Played</span><input id="edit-time" type="datetime-local" step="1" class="flex-1 min-w-0 bg-transparent outline-none" {% if not is_admin %}readonly{% endif %}></label>
+      <label class="row"><span class="w-16 shrink-0 text-ink-2">Song</span><input id="edit-track" required aria-required="true" aria-describedby="edit-error" class="flex-1 min-w-0 bg-transparent outline-none"></label>
+      <label class="row"><span class="w-16 shrink-0 text-ink-2">Artist</span><input id="edit-artist" required aria-required="true" aria-describedby="edit-error" class="flex-1 min-w-0 bg-transparent outline-none"></label>
+      <label class="row"><span class="w-16 shrink-0 text-ink-2">Album</span><input id="edit-album" class="flex-1 min-w-0 bg-transparent outline-none" placeholder="Optional"></label>
+      <label class="row"><span class="w-16 shrink-0 text-ink-2">Played</span><input id="edit-time" type="datetime-local" step="1" class="flex-1 min-w-0 bg-transparent outline-none"></label>
     </div>
     <p id="edit-error" class="hidden mt-2 px-4 text-[13px] font-medium text-red" role="alert"></p>
     <p class="group-header mt-5">Delivered To</p>
     <div id="edit-clients" class="list !shadow-none bg-fill"></div>
     <p class="group-footer">Edits change your history here. Last.fm and ListenBrainz don't allow editing past scrobbles, so use Resend to send a corrected copy.</p>
-    {% if is_admin %}
     <div class="grid grid-cols-2 gap-3 mt-5">
       <button type="button" id="edit-resend" class="btn-tinted !min-h-[44px]">Resend</button>
       <button type="button" id="edit-delete" class="btn-secondary !min-h-[44px] !text-red">Delete</button>
     </div>
-    {% endif %}
   </div>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const { esc, art, sourceName, ago, number, json, toast } = NH;
-const isAdmin = {{ 'true' if is_admin else 'false' }};
 const CLIENT_NAMES = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', maloja: 'Maloja' };
 const STATUS_TEXT = { scrobbled: ['Scrobbled', 'text-green'], duplicate: ['Already there', 'text-ink-3'], queued: ['Retrying', 'text-orange'], failed: ['Rejected', 'text-red'] };
 let items = [];
@@ -184,35 +180,33 @@ function openEdit(it) {
   openSheet('edit-sheet');
 }
 
-if (isAdmin) {
-  ['edit-track', 'edit-artist', 'edit-time'].forEach((id) => $(id).addEventListener('input', () => showError('edit-error', '', [])));
-  $('edit-save').addEventListener('click', async () => {
-    const track = $('edit-track').value.trim();
-    const artist = $('edit-artist').value.trim();
-    const ts = Math.floor(new Date($('edit-time').value).getTime() / 1000);
-    const missing = [!track && 'edit-track', !artist && 'edit-artist', !(ts > 0) && 'edit-time'].filter(Boolean);
-    if (missing.length) {
-      const names = { 'edit-track': 'a song title', 'edit-artist': 'an artist', 'edit-time': 'a time' };
-      showError('edit-error', `Add ${missing.map((m) => names[m]).join(' and ')} before saving.`, missing);
-      return;
-    }
-    const d = await json(`/api/scrobbles/${current.id}`, { method: 'PATCH', body: { track, artist, album: $('edit-album').value.trim(), played_at: ts } });
-    if (d.ok) { toast('Saved'); closeSheets(); load(); } else showError('edit-error', d.error || 'Couldn’t save. Nothing was changed.', []);
-  });
-  $('edit-delete').addEventListener('click', async () => {
-    if (!await NH.ask({ title: 'Delete this scrobble?', text: `${current.track} by ${current.artist}`, action: 'Delete', danger: true })) return;
-    const d = await json(`/api/scrobbles/${current.id}`, { method: 'DELETE' });
-    if (d.ok) { toast('Deleted'); closeSheets(); load(); } else toast('Couldn’t delete.', false);
-  });
-  $('edit-resend').addEventListener('click', async () => {
-    const d = await json(`/api/scrobbles/${current.id}/resend`, { method: 'POST', body: {} });
-    if (d.ok) {
-      const summary = Object.entries(d.clients || {}).map(([c, s]) => `${CLIENT_NAMES[c] || c}: ${(STATUS_TEXT[s] || [s])[0]}`).join(', ');
-      toast(summary || 'Sent');
-      closeSheets(); load();
-    } else toast(d.error || 'Couldn’t resend.', false);
-  });
-}
+['edit-track', 'edit-artist', 'edit-time'].forEach((id) => $(id).addEventListener('input', () => showError('edit-error', '', [])));
+$('edit-save').addEventListener('click', async () => {
+  const track = $('edit-track').value.trim();
+  const artist = $('edit-artist').value.trim();
+  const ts = Math.floor(new Date($('edit-time').value).getTime() / 1000);
+  const missing = [!track && 'edit-track', !artist && 'edit-artist', !(ts > 0) && 'edit-time'].filter(Boolean);
+  if (missing.length) {
+    const names = { 'edit-track': 'a song title', 'edit-artist': 'an artist', 'edit-time': 'a time' };
+    showError('edit-error', `Add ${missing.map((m) => names[m]).join(' and ')} before saving.`, missing);
+    return;
+  }
+  const d = await json(`/api/scrobbles/${current.id}`, { method: 'PATCH', body: { track, artist, album: $('edit-album').value.trim(), played_at: ts } });
+  if (d.ok) { toast('Saved'); closeSheets(); load(); } else showError('edit-error', d.error || 'Couldn’t save. Nothing was changed.', []);
+});
+$('edit-delete').addEventListener('click', async () => {
+  if (!await NH.ask({ title: 'Delete this scrobble?', text: `${current.track} by ${current.artist}`, action: 'Delete', danger: true })) return;
+  const d = await json(`/api/scrobbles/${current.id}`, { method: 'DELETE' });
+  if (d.ok) { toast('Deleted'); closeSheets(); load(); } else toast('Couldn’t delete.', false);
+});
+$('edit-resend').addEventListener('click', async () => {
+  const d = await json(`/api/scrobbles/${current.id}/resend`, { method: 'POST', body: {} });
+  if (d.ok) {
+    const summary = Object.entries(d.clients || {}).map(([c, s]) => `${CLIENT_NAMES[c] || c}: ${(STATUS_TEXT[s] || [s])[0]}`).join(', ');
+    toast(summary || 'Sent');
+    closeSheets(); load();
+  } else toast(d.error || 'Couldn’t resend.', false);
+});
 
 load();
 </script>

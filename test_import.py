@@ -10,6 +10,7 @@ from unittest.mock import patch
 import app
 import importer
 import importfiles
+import people
 import sources
 import storage
 
@@ -352,10 +353,18 @@ class ImportFlowTests(StorageCase):
         self.assertEqual(self.client.get("/api/import").json["items"], [])
         self.assertEqual(self.client.post("/api/import/upload", headers=self.h).status_code, 400)
 
-    def test_only_admins_can_import(self):
+    def test_each_person_imports_into_their_own_history(self):
         other = app.app.test_client()
-        self.login(other, storage.create_user("guest", "longpassword1")["id"])
-        self.assertEqual(self.upload(("a.csv", self.csv(2)), client=other).status_code, 403)
+        person = storage.create_user("guest", "longpassword1")
+        self.login(other, person["id"])
+        iid = self.upload(("a.csv", self.csv(2)), client=other).json["id"]
+        with people.acting_as(person["space"]):
+            importer.wait()
+        self.assertTrue(other.post(f"/api/import/{iid}/start", json={}, headers=self.h).json["ok"])
+        with people.acting_as(person["space"]):
+            importer.wait()
+            self.assertEqual(storage.plays_count(), 2)
+        self.assertEqual((storage.plays_count(), storage.list_imports()), (0, []))
         self.assertEqual(app.app.test_client().get("/api/export").status_code, 401)
 
     def test_lastfm_account_resumes_and_never_resends(self):

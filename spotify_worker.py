@@ -15,6 +15,7 @@ from typing import Any, Callable, Optional
 import requests
 
 import matching
+import people
 import storage
 
 log = logging.getLogger("nowheard.spotify")
@@ -225,10 +226,15 @@ def discover_extensions() -> list[str]:
     return found
 
 
+def profile_folder(space: str) -> Path:
+    return BROWSER_DATA_DIR / f"person-{space}" if space else BROWSER_DATA_DIR
+
+
 class SpotifyPlayer:
     BASE_URL = "https://open.spotify.com"
 
-    def __init__(self) -> None:
+    def __init__(self, space: str = people.MAIN) -> None:
+        self.profile = profile_folder(space)
         self._pw = None
         self._ctx = None
         self._page = None
@@ -334,8 +340,8 @@ class SpotifyPlayer:
 
         self._session_expired = False
         self._browser_thread_id = threading.get_ident()
-        BROWSER_DATA_DIR.mkdir(parents=True, exist_ok=True)
-        for lock_file in BROWSER_DATA_DIR.glob("Singleton*"):
+        self.profile.mkdir(parents=True, exist_ok=True)
+        for lock_file in self.profile.glob("Singleton*"):
             try:
                 lock_file.unlink()
             except OSError:
@@ -373,7 +379,7 @@ class SpotifyPlayer:
 
         self._pw = sync_playwright().start()
         launch_kwargs = {
-            "user_data_dir": str(BROWSER_DATA_DIR),
+            "user_data_dir": str(self.profile),
             "headless": False,
             "user_agent": USER_AGENT,
             "args": args,
@@ -748,8 +754,8 @@ class SpotifyPlayer:
             return matching.best_candidate(title, artist, pool, duration=duration, album=album, isrc=clean_isrc)
 
         with ThreadPoolExecutor(max_workers=2) as ex:
-            api_f = ex.submit(self._api_candidates, title, artist, clean_isrc, duration, album)
-            dz_f = ex.submit(self._deezer_track, title, artist, duration, album)
+            api_f = ex.submit(people.bound(self._api_candidates), title, artist, clean_isrc, duration, album)
+            dz_f = ex.submit(people.bound(self._deezer_track), title, artist, duration, album)
             try:
                 _collect(api_f.result(timeout=30), "Spotify search")
             except Exception:

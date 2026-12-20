@@ -49,6 +49,7 @@
       { "@type": "Question", "name": "Do I need Spotify Premium?", "acceptedAnswer": { "@type": "Answer", "text": "No. Nowheard plays your songs on a free Spotify account in a silent background browser so Spotify counts them toward Blends, Instagram, Tunesimo, and Friend Activity. Spotify is optional; you can use Nowheard just as a scrobbler." } },
       { "@type": "Question", "name": "Do I need Last.fm Pro?", "acceptedAnswer": { "@type": "Answer", "text": "Only to read your plays from Last.fm, which Last.fm limits to API keys from Pro accounts. Sending scrobbles to Last.fm is free with any account, and you can still import a Last.fm export file without Pro. ListenBrainz is free both ways." } },
       { "@type": "Question", "name": "Does it run on a Raspberry Pi?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Nowheard runs in Docker on arm64 and amd64, including Raspberry Pi 4 and 5, a NAS, or a VPS. It uses about 60 MB of memory when Spotify mirroring is off." } },
+      { "@type": "Question", "name": "Can my family use the same server?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Send each person an invite link and they choose their own password. Everyone gets their own history, Replay, stats, and connections, and nobody can see anyone else's music in the app, including admins. People who share a Plex or Jellyfin server each get only their own plays." } },
       { "@type": "Question", "name": "When does a song get scrobbled?", "acceptedAnswer": { "@type": "Answer", "text": "Nowheard follows the Last.fm rules: a song is scrobbled once you have heard half of it or four minutes, whichever comes first. Songs shorter than 30 seconds are never scrobbled." } },
       { "@type": "Question", "name": "Will I get duplicate scrobbles?", "acceptedAnswer": { "@type": "Answer", "text": "No. Every play is checked against your history and each service before it is sent, and plays that Nowheard sent itself are never re-imported." } }
     ]
@@ -332,6 +333,10 @@ docker compose up -d --build</pre>
           <details class="group">
             <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">Can I move my playlists to another service?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
             <p class="px-4 pb-4 text-ink-2 leading-relaxed">Yes, and it's free. Transfer moves playlists and liked songs between Spotify, Apple Music, YouTube Music, and TIDAL, and brings them in from SoundCloud, public Deezer links, or a file. You check the matches before anything is added, and nothing is removed from where it came from. SoundCloud and Deezer are one way, into your other apps.</p>
+          </details>
+          <details class="group">
+            <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">Can my family use the same server?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
+            <p class="px-4 pb-4 text-ink-2 leading-relaxed">Yes. Send each person an invite link and they choose their own password. Everyone gets their own history, Replay, stats, and connections, and nobody can see anyone else's music in the app, including admins. People who share a Plex or Jellyfin server each get only their own plays.</p>
           </details>
           <details class="group">
             <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">When does a song count?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{% if returning %}New Password{% else %}Join{% endif %} — {{ app_name }}{% endblock %}
+
+{% block bare %}
+<div class="min-h-screen flex items-center justify-center px-5 py-12">
+  <div class="w-full max-w-[380px]">
+    <div class="flex flex-col items-center text-center mb-8">
+      <img src="{{ url_for('static', filename='logo.svg') }}" alt="" aria-hidden="true" class="w-16 h-16 object-contain mb-5">
+      {% if returning %}
+      <h1 class="large-title">New Password</h1>
+      <p class="subhead mt-2">Choose a new password for {{ username }}.</p>
+      {% else %}
+      <h1 class="large-title">Join {{ app_name }}</h1>
+      <p class="subhead mt-2">You get your own history, stats, and connections. Other people here can't see them in the app.</p>
+      {% endif %}
+    </div>
+
+    {% if error %}
+    <div class="mb-4 px-4 py-3 rounded-[12px] bg-red/10 text-red text-[14px] font-medium" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" class="space-y-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="list">
+        {% if returning %}
+        <input type="hidden" name="username" value="{{ username }}" autocomplete="username">
+        {% else %}
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Username</span>
+          <input type="text" name="username" value="{{ username or '' }}" required autofocus minlength="2" maxlength="48" autocomplete="username" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="Choose a username">
+        </label>
+        {% endif %}
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Password</span>
+          <input type="password" name="password" required minlength="8" autocomplete="new-password" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="At least 8 characters">
+        </label>
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Confirm</span>
+          <input type="password" name="confirm" required minlength="8" autocomplete="new-password" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="Repeat password">
+        </label>
+      </div>
+      <button type="submit" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">{% if returning %}Save and Sign In{% else %}Create Account{% endif %}</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -14,7 +14,7 @@ Nowheard runs in a low-RAM Docker container (`linux/amd64` and `linux/arm64`, ~4
 - **ISRC-First Matching & Overrides:** Persistent SQLite match cache → exact Spotify ISRC lookup → scored fallback, plus 1-click custom Spotify URL overrides for unreleased or alternate-titled tracks.
 - **Unified Music Library (`/library`) & Playlist Sync (`/blends`):** Centralize saved tracks across Apple Music, Spotify, YouTube Music, and SoundCloud, and auto-mirror Spotify playlists & Blends into Apple Music every 30 minutes.
 - **Transfer (`/transfer`):** Moves playlists and liked songs between Spotify, Apple Music, YouTube Music, and TIDAL, and imports from SoundCloud, public Deezer links, and files. Every match can be reviewed, replaced, or skipped before anything is added, with optional ongoing sync.
-- **Security & Multi-User (`/account`):** AES-256-GCM at-rest encryption for all stored tokens and keys (`AIRSCROBBLE_ENCRYPTION_KEY` or `0600` master key), salted `scrypt` password hashing, admin/user role-based access control, brute-force IP rate limiting, CSRF protection, and strict HTTP security headers.
+- **Security & Multi-User (`/account`):** AES-256-GCM at-rest encryption for all stored tokens and keys (`AIRSCROBBLE_ENCRYPTION_KEY` or `0600` master key), salted `scrypt` password hashing, separate history, stats, connections, and database file for each person, one-time invite links, brute-force IP rate limiting, CSRF protection, and strict HTTP security headers.
 - **One-Click Apple Music Authorization:** Uses official Apple MusicKit JS via `https://nowheard.pages.dev/connect` so self-hosters do not need an Apple Developer account.
 
 ## Links

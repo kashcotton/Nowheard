@@ -17,10 +17,9 @@
 {%- endif -%}
 </svg>
 {%- endmacro -%}
-{%- set is_admin = current_user and current_user.role == 'admin' -%}
 {%- set nav_primary = [('dashboard', '/', 'Listen Now', 'listen'), ('scrobbles', '/scrobbles', 'Scrobbles', 'scrobbles'), ('replay', '/replay', 'Replay', 'replay'), ('insights', '/insights', 'Insights', 'insights')] -%}
-{%- set nav_library = [('library', '/library', 'Library', 'library'), ('blends', '/blends', 'Playlists & Blends', 'playlists')] + ([('transfer', '/transfer', 'Transfer', 'transfer')] if is_admin else []) -%}
-{%- set nav_manage = [('pipeline', '/pipeline', 'Connections', 'connections')] + ([('setup', '/setup', 'Setup Guide', 'setup'), ('settings', '/settings', 'Settings', 'settings'), ('logs', '/logs', 'Logs', 'logs')] if is_admin else []) + [('account', '/account', 'Account', 'account')] -%}
+{%- set nav_library = [('library', '/library', 'Library', 'library'), ('blends', '/blends', 'Playlists & Blends', 'playlists'), ('transfer', '/transfer', 'Transfer', 'transfer')] -%}
+{%- set nav_manage = [('pipeline', '/pipeline', 'Connections', 'connections'), ('setup', '/setup', 'Setup Guide', 'setup'), ('settings', '/settings', 'Settings', 'settings'), ('logs', '/logs', 'Logs', 'logs'), ('account', '/account', 'Account', 'account')] -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>

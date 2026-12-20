@@ -70,7 +70,8 @@ Nowheard solves this cleanly: it runs headless on any `amd64` or `arm64` Docker 
 | **Ignore Filters & Quiet Hours** | Exclude ambient/sleep artists or keywords (e.g. *White Noise, Rain Sounds*) and pause Spotify syncing during quiet hours so background audio never pollutes your Blends or Discord status. |
 | **Smart Spotify Matching** | Gathers candidates from exact ISRC lookups, cleaned-up Spotify searches, Deezer (to find a missing ISRC), and the Spotify web player itself, then ranks them by title, artists, song length, album, and version. Live, remix, sped-up, karaoke, and cover versions are only picked when that's what you played, non-Latin titles work, unplayable tracks are skipped, and misses are remembered. Map any song to a Spotify link by hand when needed. |
 | **Performance & Ops** | Runs on Gunicorn WSGI with real-time Server-Sent Events (`/api/stream`), automatic Idle Chrome Sleep mode (~45 MB idle RAM on Pi 5), live in-app Logs (`/logs`), global Pause/Skip controls, 1-click SQLite Backup & Restore, PWA installability, and an embeddable Live "Now Playing" SVG Badge (`/badge.svg`). |
-| **Security & Multi-User** | Encrypts all stored tokens and keys at rest with **AES-256-GCM** (`NOWHEARD_ENCRYPTION_KEY` or `0600` master key), hashes passwords with salted **scrypt**, enforces brute-force login rate limiting, CSRF tokens, strict HTTP security headers, and full admin/user management (`/account`). |
+| **Security & Multi-User** | Encrypts all stored tokens and keys at rest with **AES-256-GCM** (`NOWHEARD_ENCRYPTION_KEY` or `0600` master key), hashes passwords with salted **scrypt**, enforces brute-force login rate limiting, CSRF tokens, and strict HTTP security headers. |
+| **A Place for Everyone** | Invite family or friends with a one-time link. Each person gets their own history, Replay, stats, connections, imports, and backups, kept in their own database file. Nobody can see anyone else's music in the app, admins included. |
 | **Multi-Scrobble Pipeline** | Full multi-source to multi-client engine (`/pipeline`, shown as **Connections**): poll or receive webhooks from **Apple Music**, **Plex**, **Jellyfin**, **Navidrome / Subsonic**, **WebScrobbler**, **Last.fm**, **ListenBrainz / Koito**, and **iOS Shortcuts**, clean metadata with **Regex Transformers** (with live playground), fan out simultaneously to **Spotify**, **Last.fm**, **ListenBrainz / Koito**, and **Maloja** with loop protection, and automatically recover failed deliveries via the **Dead Letter Queue**. |
 
 <p align="center">
@@ -236,7 +237,12 @@ Nowheard accepts scrobbles from any app that supports a custom ListenBrainz serv
 Open **Account** (`/account`) after signing in as admin:
 
 - **Credential Management:** Update your admin username and password at any time (changing a password immediately invalidates all other active sessions via `session_version`).
-- **Multi-User & Roles:** Admins can create additional users, assign `admin` or `user` roles, reset passwords, and remove accounts (with built-in protection against removing or demoting the last admin).
+- **Invite people:** Admins click **Invite Someone** and send the link. It works once and lasts 7 days, and the person chooses their own username and password. Password reset links work the same way and last 24 hours.
+- **Everyone is separate:** Each person connects their own services and has their own webhook address and token, history, stats, and backups. Admins can't open anyone else's music in the app. Whoever runs the server can still reach the files on it, and an admin who opens a reset link themselves could sign in as that person.
+- **Share a Plex or Jellyfin server:** Connect it on the main account, fill in that account's own username, then enter each person's account name under **Account → Shared Media Server**. Your Last.fm API key is shared automatically, so others only need to sign in.
+- **Spotify for several people:** Each person adds their own Spotify login. Every player runs its own Chrome, about 1 GB of memory each, so the server runs 1 to 3 at a time depending on its memory, and you can change that on the Account page. When more people are listening, they take turns and catch up with shorter plays.
+- **Removing someone** deletes their account, history, and saved logins. You can keep a copy in `data/removed`.
+- **Upgrading:** Your existing history stays with the first admin account. Other existing accounts start with an empty history of their own. A safety copy is saved in `data/backups` first.
 - **Encryption & Hardening:** Passwords are stored with salted **scrypt**, all third-party credentials are encrypted at rest with **AES-256-GCM**, logins are protected by a sliding-window IP rate limiter (5 attempts / 15 min), and all mutating routes enforce CSRF validation and strict HTTP security headers.
 
 ### 6. Webhook Push (iOS Shortcuts / Scripts)
@@ -279,7 +285,7 @@ Enter an [ntfy.sh](https://ntfy.sh) topic URL, a Discord webhook URL, or any JSO
 | `SCROBBLE_PERCENT` | `50` | Percentage of a track that must be heard before it is scrobbled (1–100) |
 | `SCROBBLE_MAX_SECONDS` | `240` | Scrobble after this many seconds even if the percentage is not reached (30–3600) |
 | `NOW_PLAYING_ENABLED` | `1` | Send live Now Playing updates to Last.fm and ListenBrainz (`0` disables) |
-| `GUNICORN_THREADS` | `8` | Web server threads (each open dashboard tab holds one for live updates) |
+| `GUNICORN_THREADS` | `32` | Web server threads (each open dashboard tab holds one for live updates) |
 | `MALLOC_ARENA_MAX` | `2` | glibc memory arenas; low values keep Python's RAM use small |
 | `BIND_IP` | `0.0.0.0` | Host interface binding in `coolify-compose.yml` |
 | `HOST_PORT` | `5000` | Published host port in `coolify-compose.yml` |

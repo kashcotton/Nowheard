@@ -112,9 +112,9 @@
             <input type="checkbox" id="send-lastfm" aria-label="Send to Last.fm">
           </div>
           <div id="lfm-body" class="hidden">
-            <label class="row"><span class="w-28 shrink-0 text-ink-2">API Key</span><input id="lfm-key" class="flex-1 min-w-0 bg-transparent outline-none font-mono text-[13px]" autocapitalize="none" spellcheck="false"></label>
-            <label class="row"><span class="w-28 shrink-0 text-ink-2">Shared Secret</span><input id="lfm-secret" type="password" class="flex-1 min-w-0 bg-transparent outline-none font-mono text-[13px]" autocapitalize="none" spellcheck="false" placeholder="Saved securely"></label>
-            <div class="row"><span class="flex-1 text-[13px] text-ink-2">Get both free at <a class="text-accent" href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">last.fm/api/account/create</a>. Callback URL: <code id="lfm-cb" class="select-all"></code></span><button type="button" id="lfm-connect" class="btn-accent shrink-0">Sign In</button></div>
+            <label class="row" data-lfm-key><span class="w-28 shrink-0 text-ink-2">API Key</span><input id="lfm-key" class="flex-1 min-w-0 bg-transparent outline-none font-mono text-[13px]" autocapitalize="none" spellcheck="false"></label>
+            <label class="row" data-lfm-key><span class="w-28 shrink-0 text-ink-2">Shared Secret</span><input id="lfm-secret" type="password" class="flex-1 min-w-0 bg-transparent outline-none font-mono text-[13px]" autocapitalize="none" spellcheck="false" placeholder="Saved securely"></label>
+            <div class="row"><span class="flex-1 text-[13px] text-ink-2"><span data-lfm-shared hidden>Just sign in to your own Last.fm account.</span><span data-lfm-key>Get both free at <a class="text-accent" href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">last.fm/api/account/create</a>. Callback URL: <code id="lfm-cb" class="select-all"></code></span></span><button type="button" id="lfm-connect" class="btn-accent shrink-0">Sign In</button></div>
           </div>
         </div>
       </div>
@@ -155,7 +155,7 @@
           </div>
           <div id="sp-body" class="hidden">
             <label class="row"><span class="w-28 shrink-0 text-ink-2">sp_dc cookie</span><input id="sp-dc" type="password" class="flex-1 min-w-0 bg-transparent outline-none font-mono text-[13px]" autocapitalize="none" spellcheck="false" placeholder="Saved securely"></label>
-            <div class="row"><span class="flex-1 text-[13px] text-ink-2">Sign in at open.spotify.com in a desktop browser, then copy the <code>sp_dc</code> cookie. <a class="text-accent" href="https://nowheard.pages.dev/wiki#spotify-cookie" target="_blank" rel="noopener">Step-by-step guide</a>. A free account works.</span><button type="button" id="sp-save" class="btn-accent shrink-0">Connect</button></div>
+            <div class="row"><span class="flex-1 text-[13px] text-ink-2">Sign in at open.spotify.com in a desktop browser, then copy the <code>sp_dc</code> cookie. <a class="text-accent" href="https://nowheard.pages.dev/wiki#spotify-cookie" target="_blank" rel="noopener">Step-by-step guide</a>. A free account works. Spotify's rules don't allow automated playing, so use a separate free account if you'd hate to lose yours.</span><button type="button" id="sp-save" class="btn-accent shrink-0">Connect</button></div>
           </div>
         </div>
         <p class="group-footer">Plays what you listen to on a free Spotify account, so Blends, Discord, Instagram and Tunesimo see it. The cookie is encrypted (AES-256-GCM) and stored only in your Nowheard database on your server. It's only ever sent to Spotify.</p>
@@ -251,6 +251,12 @@ function copyRow(label, value) {
   return `<div class="row"><span class="w-20 shrink-0 text-ink-2">${esc(label)}</span><code class="flex-1 min-w-0 truncate text-[13px] select-all">${esc(value)}</code><button type="button" class="btn-plain text-[14px]" data-copy="${esc(value)}">Copy</button></div>`;
 }
 
+function sharedHint(kind) {
+  const s = state.shared && state.shared[kind];
+  if (!s || !s.ready) return '';
+  return '<div class="row text-[14px] text-ink-2"><span>If you listen on this server\'s own media server, ask an admin to add your account name on their Account page. Fill this in only if you run your own.</span></div>';
+}
+
 function field(id, label, opts = {}) {
   const v = opts.value || '';
   return `<label class="row"><span class="w-24 shrink-0 text-ink-2">${esc(label)}</span><input id="${id}" type="${opts.type || 'text'}" value="${esc(v)}" placeholder="${esc(opts.placeholder || '')}" class="flex-1 min-w-0 bg-transparent outline-none ${opts.mono ? 'font-mono text-[13px]' : ''}" autocapitalize="none" spellcheck="false"></label>`;
@@ -266,13 +272,15 @@ function connectCard(s) {
   let body = '';
   if (s.id === 'apple_music') {
     body = `<div class="row"><span class="flex-1 text-[14px] text-ink-2">Sign in with your Apple ID through Apple's official MusicKit page. No Apple Developer account needed.</span><button type="button" class="btn-accent shrink-0" id="apple-connect">${ok ? 'Reconnect' : 'Connect'}</button></div>`;
+  } else if (state.shared && state.shared[s.id] && state.shared[s.id].ready && state.shared[s.id].account) {
+    body = `<div class="row text-[14px] text-ink-2"><span>You're using this server's ${esc(s.name)} as <b class="text-ink">${esc(state.shared[s.id].account)}</b>. There's nothing to set up.</span></div>`;
   } else if (s.id === 'plex') {
-    body = field('plex_url', 'Server', { value: v.plex_url, placeholder: 'http://192.168.1.10:32400' })
+    body = sharedHint('plex') + field('plex_url', 'Server', { value: v.plex_url, placeholder: 'http://192.168.1.10:32400' })
       + field('plex_token', 'Token', { type: 'password', placeholder: ok ? 'Saved' : 'X-Plex-Token', mono: true })
       + `<div class="row text-[13px] text-ink-2"><span>Find your token: <a class="text-accent" href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Plex help article</a>.</span></div>`
       + testBtn('plex');
   } else if (s.id === 'jellyfin') {
-    body = field('jellyfin_url', 'Server', { value: v.jellyfin_url, placeholder: 'http://192.168.1.10:8096' })
+    body = sharedHint('jellyfin') + field('jellyfin_url', 'Server', { value: v.jellyfin_url, placeholder: 'http://192.168.1.10:8096' })
       + field('jellyfin_api_key', 'API Key', { type: 'password', placeholder: ok ? 'Saved' : 'Dashboard → API Keys', mono: true })
       + testBtn('jellyfin');
   } else if (s.id === 'subsonic') {
@@ -384,6 +392,8 @@ function renderSend() {
   const c = state.clients;
   const v = state.values;
   $('lfm-cb').textContent = state.lastfm_callback;
+  document.querySelectorAll('[data-lfm-key]').forEach((n) => { n.hidden = v.lastfm_shared; n.style.display = v.lastfm_shared ? 'none' : ''; });
+  document.querySelector('[data-lfm-shared]').hidden = !v.lastfm_shared;
   $('send-lastfm').checked = c.lastfm;
   $('lfm-state').textContent = c.lastfm ? `Connected${v.lastfm_username ? ' as ' + v.lastfm_username : ''}` : 'Free with any Last.fm account';
   $('send-listenbrainz').checked = c.listenbrainz;

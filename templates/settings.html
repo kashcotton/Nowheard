@@ -104,7 +104,7 @@
       <div>
         <label for="field-spotify-sp-dc" class="block text-xs font-medium text-ink-2 mb-1.5">Spotify login cookie (sp_dc)</label>
         <input id="field-spotify-sp-dc" type="password" name="spotify_sp_dc" value="{{ config.spotify_sp_dc }}" placeholder="Paste sp_dc cookie from open.spotify.com" spellcheck="false" class="field font-mono text-xs">
-        <p class="text-xs text-ink-3 mt-1.5"><a class="text-accent" href="https://nowheard.pages.dev/wiki#spotify-cookie" target="_blank" rel="noopener">How to find this</a>. You only need to do it once, unless Spotify signs you out.</p>
+        <p class="text-xs text-ink-3 mt-1.5"><a class="text-accent" href="https://nowheard.pages.dev/wiki#spotify-cookie" target="_blank" rel="noopener">How to find this</a>. You only need to do it once, unless Spotify signs you out. Spotify's rules don't allow automated playing, so an account used this way could be limited. A separate free account is safer.</p>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -137,7 +137,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
           <label for="field-lastfm-api-key" class="block text-xs font-medium text-ink-2 mb-1.5">API key</label>
-          <input id="field-lastfm-api-key" type="text" name="lastfm_api_key" value="{{ config.lastfm_api_key }}" placeholder="Your Last.fm API key" spellcheck="false" class="field font-mono text-xs">
+          <input id="field-lastfm-api-key" type="text" name="lastfm_api_key" value="{{ config.lastfm_api_key }}" placeholder="{{ 'This server has one. Leave blank to use it' if shared_lastfm else 'Your Last.fm API key' }}" spellcheck="false" class="field font-mono text-xs">
         </div>
         <div>
           <label for="field-lastfm-api-secret" class="block text-xs font-medium text-ink-2 mb-1.5">Shared secret</label>
@@ -262,7 +262,7 @@
 
     <section class="panel p-6 space-y-4">
       <h2 class="text-[15px] font-semibold">Backup &amp; Restore</h2>
-      <p class="text-xs text-ink-2">A backup has your history, settings, library, and accounts. Add a password if you want to move your saved logins to another server. Without one, you'll sign in to your services again there.</p>
+      <p class="text-xs text-ink-2">A backup has your own history, settings, and library. It never includes anyone else on this server. Add a password if you want to move your saved logins to another server. Without one, you'll sign in to your services again there.</p>
       <label class="block text-xs text-ink-2">Backup password (optional, 8 characters or more)
         <input type="password" id="backup-password" class="field mt-1 !block max-w-sm" autocomplete="new-password">
       </label>

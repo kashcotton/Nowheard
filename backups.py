@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import shutil
 import sqlite3
 import tempfile
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import importer
+import people
 import transfer
 import security
 import songkeys
@@ -53,6 +55,7 @@ def create(password: str = "") -> bytes:
         try:
             conn.execute("PRAGMA journal_mode=DELETE")
             conn.execute("DELETE FROM config WHERE key = ?", (KEY_ROW,))
+            _leave_others_out(conn)
             if password:
                 wrapped = security.wrap_key(security.get_master_key(storage.DB_PATH.parent), password)
                 conn.execute("INSERT INTO config (key, value) VALUES (?, ?)", (KEY_ROW, wrapped))
@@ -80,10 +83,64 @@ def restore(upload: Any, password: str = "", skip_logins: bool = False) -> list[
             raise BackupError("An import or transfer is still finishing. Wait a moment and try again.")
         _swap(stage)
         transfer.pause_all()
-        shutil.rmtree(storage.DB_PATH.parent / "imports", ignore_errors=True)
+        shutil.rmtree(storage.files_folder() / "imports", ignore_errors=True)
+        _fresh_tokens()
         return lost
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+ACCOUNT_TABLES = ("users", "invites")
+ACCOUNT_KEYS = ("plex_people", "jellyfin_people")
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
+
+
+def _leave_others_out(conn: sqlite3.Connection) -> None:
+    conn.executemany("DELETE FROM config WHERE key = ?", [(key,) for key in ACCOUNT_KEYS])
+    if _has_table(conn, "invites"):
+        conn.execute("DELETE FROM invites")
+    if not people.is_main():
+        conn.execute("DELETE FROM users")
+    elif "space" in {r[1] for r in conn.execute("PRAGMA table_info(users)")}:
+        conn.execute("DELETE FROM users WHERE space != ''")
+
+
+def _keep_accounts(conn: sqlite3.Connection) -> None:
+    conn.executemany("DELETE FROM config WHERE key = ?", [(key,) for key in ACCOUNT_KEYS])
+    if not people.is_main():
+        for table in ACCOUNT_TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        return
+    if storage.user_count() < 2:
+        return
+    for table in ACCOUNT_TABLES:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
+    with storage.connect_main() as here:
+        for table in ACCOUNT_TABLES:
+            conn.execute(here.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()[0])
+            rows = [tuple(r) for r in here.execute(f"SELECT * FROM {table}")]
+            if rows:
+                conn.executemany(f"INSERT INTO {table} VALUES ({','.join('?' * len(rows[0]))})", rows)
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_space ON users(space)")
+        kept = [(r["key"], r["value"]) for r in here.execute("SELECT key, value FROM config WHERE key IN (?, ?)", ACCOUNT_KEYS)]
+    conn.executemany("INSERT INTO config (key, value) VALUES (?, ?)", kept)
+
+
+def _fresh_tokens() -> None:
+    me = people.current()
+    for key in ("webhook_token", "badge_token"):
+        mine = storage.get_config(key)
+        for space in storage.spaces():
+            if space == me:
+                continue
+            with people.acting_as(space):
+                taken = storage.get_config(key) == mine
+            if taken:
+                storage.set_config(key, secrets.token_hex(20))
+                break
 
 
 def _swap(stage: Path) -> None:
@@ -116,6 +173,7 @@ def _prepare(stage: Path, password: str, skip_logins: bool) -> list[str]:
             raise BackupError("That backup is from a newer version of Nowheard. Update this server first. Nothing was changed.")
         conn.execute("PRAGMA journal_mode=DELETE")
         lost = _move_secrets(conn, password, skip_logins)
+        _keep_accounts(conn)
         if "imports" in tables:
             _settle_imports(conn)
         conn.commit()

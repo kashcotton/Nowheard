@@ -110,7 +110,6 @@
     <div id="clientsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
   </section>
 
-  
   <section class="surface p-6 space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -140,6 +139,7 @@
             On
           </label>
         </div>
+        <p id="plexShared" class="hidden text-[13px] text-ink-2"></p>
         <input id="plexUrl" aria-label="Plex address" type="url" class="field text-xs" placeholder="http://192.168.1.20:32400">
         <input id="plexToken" aria-label="Plex token" type="password" class="field text-xs" placeholder="Plex token">
         <div class="flex gap-2">
@@ -156,6 +156,7 @@
             On
           </label>
         </div>
+        <p id="jellyfinShared" class="hidden text-[13px] text-ink-2"></p>
         <input id="jellyfinUrl" aria-label="Jellyfin address" type="url" class="field text-xs" placeholder="http://192.168.1.20:8096">
         <input id="jellyfinKey" aria-label="Jellyfin API key" type="password" class="field text-xs" placeholder="API Key">
         <div class="flex gap-2">
@@ -234,7 +235,6 @@
       </div>
     </div>
   </section>
-  
 
   <section class="surface p-6 space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -245,9 +245,7 @@
       <div class="flex items-center gap-2">
         <button type="button" onclick="testDiscordRpc()" class="btn-tinted text-xs">Send a Test</button>
         <a href="/api/discord/companion.py" class="btn-secondary text-xs">Download Helper</a>
-        
         <button onclick="saveDiscordRpc()" class="btn-primary text-xs">Save</button>
-        
       </div>
     </div>
 
@@ -258,12 +256,12 @@
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-ink">Connection</span>
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
-            <input id="dcEnabled" type="checkbox" class="accent-accent" >
+            <input id="dcEnabled" type="checkbox" class="accent-accent">
             On
           </label>
         </div>
-        <input id="dcClientId" aria-label="Discord application ID" type="text" class="field text-xs font-mono" placeholder="Discord application ID" >
-        <select id="dcDisplayMode" aria-label="What Discord shows" class="field text-xs" >
+        <input id="dcClientId" aria-label="Discord application ID" type="text" class="field text-xs font-mono" placeholder="Discord application ID">
+        <select id="dcDisplayMode" aria-label="What Discord shows" class="field text-xs">
           <option value="artist">Show “Listening to” the artist</option>
           <option value="song">Show “Listening to” the song</option>
           <option value="app">Show “Listening to Nowheard”</option>
@@ -280,12 +278,12 @@
         </div>
         <div class="space-y-2">
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
-            <input id="dcBtn1Enabled" type="checkbox" class="accent-accent" >
+            <input id="dcBtn1Enabled" type="checkbox" class="accent-accent">
             Link to the song
           </label>
           <div class="grid grid-cols-2 gap-2">
-            <input id="dcBtn1Label" aria-label="First button text" type="text" maxlength="32" class="field text-xs" placeholder="Listen to Track" >
-            <select id="dcBtn1Platform" aria-label="First button opens" class="field text-xs" >
+            <input id="dcBtn1Label" aria-label="First button text" type="text" maxlength="32" class="field text-xs" placeholder="Listen to Track">
+            <select id="dcBtn1Platform" aria-label="First button opens" class="field text-xs">
               <option value="spotify">Spotify</option>
               <option value="apple_music">Apple Music</option>
               <option value="ytmusic">YouTube Music</option>
@@ -298,12 +296,12 @@
         </div>
         <div class="space-y-2 pt-2 border-t border-sep/[0.06]">
           <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
-            <input id="dcBtn2Enabled" type="checkbox" class="accent-accent" >
+            <input id="dcBtn2Enabled" type="checkbox" class="accent-accent">
             Your own link
           </label>
           <div class="grid grid-cols-2 gap-2">
-            <input id="dcBtn2Label" aria-label="Second button text" type="text" maxlength="32" class="field text-xs" placeholder="Nowheard on GitHub" >
-            <input id="dcBtn2Url" aria-label="Second button link" type="url" class="field text-xs" placeholder="https://github.com/kashcotton/Nowheard" >
+            <input id="dcBtn2Label" aria-label="Second button text" type="text" maxlength="32" class="field text-xs" placeholder="Nowheard on GitHub">
+            <input id="dcBtn2Url" aria-label="Second button link" type="url" class="field text-xs" placeholder="https://github.com/kashcotton/Nowheard">
           </div>
         </div>
       </div>
@@ -318,20 +316,19 @@
 
     <div class="flex flex-wrap gap-5 text-xs text-ink">
       <label class="flex items-center gap-2 cursor-pointer">
-        <input id="tfVideo" type="checkbox" class="accent-accent" onchange="savePresets()" >
+        <input id="tfVideo" type="checkbox" class="accent-accent" onchange="savePresets()">
         Remove video tags <span class="text-ink-3">(Official Video, Audio, HD)</span>
       </label>
       <label class="flex items-center gap-2 cursor-pointer">
-        <input id="tfRemaster" type="checkbox" class="accent-accent" onchange="savePresets()" >
+        <input id="tfRemaster" type="checkbox" class="accent-accent" onchange="savePresets()">
         Remove “Remastered” and “Deluxe”
       </label>
       <label class="flex items-center gap-2 cursor-pointer">
-        <input id="tfFeat" type="checkbox" class="accent-accent" onchange="savePresets()" >
+        <input id="tfFeat" type="checkbox" class="accent-accent" onchange="savePresets()">
         Remove featured artists <span class="text-ink-3">(feat. / ft.)</span>
       </label>
     </div>
 
-    
     <form id="addRuleForm" class="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-3 border-t border-sep/[0.08]">
       <input id="ruleName" aria-label="Rule name" type="text" class="field text-xs md:col-span-3" placeholder="Rule name">
       <select id="ruleField" aria-label="Apply to" class="field text-xs md:col-span-2">
@@ -344,7 +341,6 @@
       <input id="ruleReplace" aria-label="Replace with" type="text" class="field text-xs font-mono md:col-span-2" placeholder="Replace with">
       <button type="submit" class="btn-primary text-xs md:col-span-2">Add Rule</button>
     </form>
-    
 
     <div id="rulesList" class="divide-y divide-sep/[0.06]"></div>
 
@@ -366,12 +362,10 @@
         <h2 class="text-base font-semibold text-ink">Waiting to Retry</h2>
         <p class="text-xs text-ink-2 mt-0.5">Plays that couldn't be sent. Nowheard keeps trying on its own.</p>
       </div>
-      
       <div class="flex items-center gap-2">
         <button onclick="retryAllDlq()" class="btn-primary text-xs">Retry All</button>
         <button onclick="clearDlq()" class="btn-secondary text-xs text-red">Clear</button>
       </div>
-      
     </div>
     <div id="dlqList" class="divide-y divide-sep/[0.06]"></div>
   </section>
@@ -390,7 +384,6 @@
 </div>
 
 <script>
-const isAdmin = true;
 
 async function testDiscordRpc() {
   const box = document.getElementById('dcTestResult');
@@ -467,7 +460,7 @@ async function loadOverview() {
             <span class="w-2 h-2 rounded-full ${dot} shrink-0"></span>
             <span class="text-sm font-semibold text-ink truncate">${esc(c.name)}</span>
           </div>
-          ${isAdmin ? `<input type="checkbox" class="accent-accent cursor-pointer" aria-label="Send plays to ${esc(c.name)}" ${c.enabled ? 'checked' : ''} onchange="toggleClient('${c.id}', this.checked)">` : ''}
+          <input type="checkbox" class="accent-accent cursor-pointer" aria-label="Send plays to ${esc(c.name)}" ${c.enabled ? 'checked' : ''} onchange="toggleClient('${c.id}', this.checked)">
         </div>
         <div class="text-xs text-ink-2 truncate">${esc((c.stat && c.stat.detail) || (c.configured ? (c.enabled ? 'Ready' : 'Off') : 'Not set up'))}</div>
         <div class="flex items-center justify-between text-[11px] text-ink-3 pt-1 border-t border-sep/[0.06]">
@@ -477,38 +470,44 @@ async function loadOverview() {
       </div>`;
   }).join('');
 
-  if (isAdmin) {
-    const yt = d.sources.find((s) => s.id === 'ytmusic') || {};
-    document.getElementById('ytEnabled').checked = !!(yt.configured && yt.enabled);
-    document.getElementById('ytEnabled').disabled = !yt.configured;
-    document.getElementById('ytConnect').textContent = yt.configured ? 'Reconnect' : 'Connect';
-    document.getElementById('ytState').textContent = yt.note || (!yt.configured ? 'Scrobbles what you play on your phone, TV, and speakers.' : yt.enabled ? 'Scrobbling from every device on your account.' : 'Connected, but not scrobbling.');
-    document.getElementById('plexUrl').value = d.config.plex_url || '';
-    document.getElementById('plexUser').value = d.config.plex_user || '';
-    document.getElementById('plexEnabled').checked = !!d.config.plex_enabled;
-    document.getElementById('plexToken').placeholder = d.config.has_plex_token ? 'Saved. Type to replace' : 'X-Plex-Token';
+  ['plex', 'jellyfin'].forEach((kind) => {
+    const note = document.getElementById(kind + 'Shared');
+    const shared = !!d.config[kind + '_shared'];
+    note.classList.toggle('hidden', !shared);
+    note.textContent = shared ? `You're using this server's ${kind === 'plex' ? 'Plex' : 'Jellyfin'} as ${d.config[kind + '_user']}.` : '';
+    [...note.parentElement.children].forEach((el) => { if (el !== note) el.classList.toggle('hidden', shared && !el.querySelector('span')); });
+    document.getElementById(kind + 'Enabled').disabled = shared;
+  });
+  const yt = d.sources.find((s) => s.id === 'ytmusic') || {};
+  document.getElementById('ytEnabled').checked = !!(yt.configured && yt.enabled);
+  document.getElementById('ytEnabled').disabled = !yt.configured;
+  document.getElementById('ytConnect').textContent = yt.configured ? 'Reconnect' : 'Connect';
+  document.getElementById('ytState').textContent = yt.note || (!yt.configured ? 'Scrobbles what you play on your phone, TV, and speakers.' : yt.enabled ? 'Scrobbling from every device on your account.' : 'Connected, but not scrobbling.');
+  document.getElementById('plexUrl').value = d.config.plex_url || '';
+  document.getElementById('plexUser').value = d.config.plex_user || '';
+  document.getElementById('plexEnabled').checked = !!d.config.plex_enabled;
+  document.getElementById('plexToken').placeholder = d.config.has_plex_token ? 'Saved. Type to replace' : 'X-Plex-Token';
 
-    document.getElementById('jellyfinUrl').value = d.config.jellyfin_url || '';
-    document.getElementById('jellyfinUser').value = d.config.jellyfin_user || '';
-    document.getElementById('jellyfinEnabled').checked = !!d.config.jellyfin_enabled;
-    document.getElementById('jellyfinKey').placeholder = d.config.has_jellyfin_key ? 'Saved. Type to replace' : 'API Key';
+  document.getElementById('jellyfinUrl').value = d.config.jellyfin_url || '';
+  document.getElementById('jellyfinUser').value = d.config.jellyfin_user || '';
+  document.getElementById('jellyfinEnabled').checked = !!d.config.jellyfin_enabled;
+  document.getElementById('jellyfinKey').placeholder = d.config.has_jellyfin_key ? 'Saved. Type to replace' : 'API Key';
 
-    document.getElementById('subsonicUrl').value = d.config.subsonic_url || '';
-    document.getElementById('subsonicUser').value = d.config.subsonic_user || '';
-    document.getElementById('subsonicEnabled').checked = !!d.config.subsonic_enabled;
-    document.getElementById('subsonicPass').placeholder = d.config.has_subsonic_password ? 'Saved. Type to replace' : 'Password';
+  document.getElementById('subsonicUrl').value = d.config.subsonic_url || '';
+  document.getElementById('subsonicUser').value = d.config.subsonic_user || '';
+  document.getElementById('subsonicEnabled').checked = !!d.config.subsonic_enabled;
+  document.getElementById('subsonicPass').placeholder = d.config.has_subsonic_password ? 'Saved. Type to replace' : 'Password';
 
-    document.getElementById('malojaUrl').value = d.config.maloja_url || '';
-    document.getElementById('malojaEnabled').checked = !!d.config.maloja_enabled;
-    document.getElementById('malojaKey').placeholder = d.config.has_maloja_key ? 'Saved. Type to replace' : 'API Key';
+  document.getElementById('malojaUrl').value = d.config.maloja_url || '';
+  document.getElementById('malojaEnabled').checked = !!d.config.maloja_enabled;
+  document.getElementById('malojaKey').placeholder = d.config.has_maloja_key ? 'Saved. Type to replace' : 'API Key';
 
-    document.getElementById('whWebscrobbler').textContent = d.webhooks.webscrobbler;
-    document.getElementById('whPlex').textContent = d.webhooks.plex;
-    document.getElementById('whJellyfin').textContent = d.webhooks.jellyfin;
-    document.getElementById('whGeneric').textContent = d.webhooks.generic;
-    document.getElementById('whLbUrl').textContent = d.webhooks.listenbrainz_url || '';
-    document.getElementById('whLbToken').textContent = d.webhooks.listenbrainz_token || '';
-  }
+  document.getElementById('whWebscrobbler').textContent = d.webhooks.webscrobbler;
+  document.getElementById('whPlex').textContent = d.webhooks.plex;
+  document.getElementById('whJellyfin').textContent = d.webhooks.jellyfin;
+  document.getElementById('whGeneric').textContent = d.webhooks.generic;
+  document.getElementById('whLbUrl').textContent = d.webhooks.listenbrainz_url || '';
+  document.getElementById('whLbToken').textContent = d.webhooks.listenbrainz_token || '';
 
   if (d.discord) {
     document.getElementById('dcEnabled').checked = !!d.discord.enabled;
@@ -539,11 +538,11 @@ async function loadOverview() {
           </div>
           <div class="font-mono text-[11px] text-ink-2">/${esc(r.pattern)}/ &rarr; "${esc(r.replacement)}"</div>
         </div>
-        ${isAdmin ? `
+
         <div class="flex items-center gap-2">
           <input type="checkbox" class="accent-accent cursor-pointer" aria-label="Use ${esc(r.name)}" ${r.enabled ? 'checked' : ''} onchange="toggleRule(${r.id}, this.checked)">
           <button onclick="deleteRule(${r.id})" class="btn-secondary text-[11px] text-red">Delete</button>
-        </div>` : ''}
+        </div>
       </div>`).join('');
   }
 
@@ -560,11 +559,11 @@ async function loadOverview() {
           </div>
           <div class="text-[11px] text-ink-2 truncate">${esc(item.error)} &middot; Tried ${item.attempts} ${item.attempts === 1 ? 'time' : 'times'}</div>
         </div>
-        ${isAdmin ? `
+
         <div class="flex items-center gap-2 shrink-0">
           <button onclick="retryDlq(${item.id})" class="btn-secondary text-[11px]">Retry</button>
           <button onclick="deleteDlq(${item.id})" class="btn-secondary text-[11px] text-red">Dismiss</button>
-        </div>` : ''}
+        </div>
       </div>`).join('');
   }
 }

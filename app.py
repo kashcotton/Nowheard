@@ -11,6 +11,8 @@ import logging
 import os
 import re
 import secrets
+import shutil
+import sqlite3
 import sys
 import threading
 import time
@@ -31,7 +33,6 @@ from flask import (
     render_template,
     request,
     session,
-    stream_with_context,
     url_for,
 )
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -40,6 +41,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import discord_rpc
 import backups
 import importer
+import people
 import services
 import transfer
 import pipeline
@@ -81,7 +83,7 @@ def _load_secret_key() -> str:
 
 FLASK_SECRET = _load_secret_key()
 
-_log_buffer: collections.deque = collections.deque(maxlen=300)
+_log_buffer: collections.deque = collections.deque(maxlen=600)
 
 
 class MemoryLogHandler(logging.Handler):
@@ -92,6 +94,7 @@ class MemoryLogHandler(logging.Handler):
                 "level": record.levelname,
                 "logger": record.name,
                 "message": record.getMessage(),
+                "space": people.whoever(),
             }
         )
 
@@ -115,16 +118,17 @@ app.config["MAX_CONTENT_LENGTH"] = 1024**3
 _setup_code_lock = threading.Lock()
 _login_limiter = security.LoginRateLimiter(max_attempts=5, window_seconds=900)
 
-_restart_event = threading.Event()
+_restart_event = people.each(threading.Event)
+_skip_event = people.each(threading.Event)
+_poll_wakeup = threading.Event()
 _queue_wakeup = threading.Event()
-_skip_event = threading.Event()
 _state_cond = threading.Condition()
-_state_version = 0
+_state_version = people.each(lambda: [0])
 _workers_started = False
 _workers_lock = threading.Lock()
-_apple_client = sources.AppleMusicClient()
-_lastfm_client = sources.LastFmClient()
-_listenbrainz_client = sources.ListenBrainzClient()
+_apple_client = people.each(sources.AppleMusicClient)
+_lastfm_client = people.each(sources.LastFmClient)
+_listenbrainz_client = people.each(sources.ListenBrainzClient)
 _soundcloud_client = sources.SoundCloudClient()
 _ytmusic_client = sources.YouTubeMusicClient()
 _plex_client = sources.PlexSourceClient()
@@ -132,11 +136,18 @@ _jellyfin_client = sources.JellyfinSourceClient()
 _subsonic_client = sources.SubsonicSourceClient()
 _maloja_client = sources.MalojaClient()
 _discord_ipc = discord_rpc.DiscordIPCClient()
-_spotify_player = spotify_worker.SpotifyPlayer()
-_spotify_player.wake = _queue_wakeup.set
-transfer.setup(services.build(_spotify_player, _apple_client))
-_ytmusic_listener = ytlisten.Listener(transfer.service("ytmusic"))
-_play_tracker = pipeline.PlayTracker()
+
+
+def _new_player() -> spotify_worker.SpotifyPlayer:
+    player = spotify_worker.SpotifyPlayer(people.current())
+    player.wake = _queue_wakeup.set
+    return player
+
+
+_spotify_player = people.each(_new_player)
+transfer.setup(lambda: services.build(_spotify_player._get_current_object(), _apple_client._get_current_object()))
+_ytmusic_listener = people.each(lambda: ytlisten.Listener(transfer.service("ytmusic")))
+_play_tracker = people.each(pipeline.PlayTracker)
 
 
 def _current_listening() -> Optional[dict]:
@@ -160,7 +171,7 @@ def _current_listening() -> Optional[dict]:
     return cur
 
 
-_discord_state: dict = {"ok": False, "error": "", "user": "", "activity": None}
+_discord_state: dict = people.each(lambda: {"ok": False, "error": "", "user": "", "activity": None})
 
 
 def _sync_local_discord_rpc() -> None:
@@ -193,20 +204,21 @@ def _discord_worker() -> None:
 
 def _kick_discord() -> None:
     global _discord_thread
+    if not people.is_main():
+        return
     if _discord_thread is None:
         if storage.get_config("discord_rpc_enabled") != "1":
             return
         with _discord_lock:
             if _discord_thread is None:
-                _discord_thread = threading.Thread(target=_discord_worker, daemon=True, name="discord-rpc")
+                _discord_thread = people.thread(_discord_worker, "discord-rpc")
                 _discord_thread.start()
     _discord_wakeup.set()
 
 
 def notify_state_change() -> None:
-    global _state_version
     with _state_cond:
-        _state_version += 1
+        _state_version[0] += 1
         _state_cond.notify_all()
     _kick_discord()
 
@@ -231,11 +243,12 @@ def _pre_resolve_async(track: str, artist: str, isrc: str = "", duration: int = 
         except Exception:
             pass
 
-    threading.Thread(target=_run, daemon=True, name="preresolve").start()
+    people.thread(_run, "preresolve").start()
 
 
 def signal_restart() -> None:
     _restart_event.set()
+    _poll_wakeup.set()
     _queue_wakeup.set()
     notify_state_change()
 
@@ -271,14 +284,16 @@ def load_user_and_check_csrf():
         else:
             session.clear()
     elif session.get("authed"):
-        g.user = {"id": 0, "username": DASHBOARD_USER, "role": "admin", "session_version": 1}
+        g.user = {"id": 0, "username": DASHBOARD_USER, "role": "admin", "session_version": 1, "space": people.MAIN}
+
+    g.came_from = people.switch((g.user.get("space") or people.MAIN) if g.user else people.NOBODY)
 
     if request.method in ("POST", "PUT", "DELETE", "PATCH"):
         if request.path.startswith("/api/webhook/") or request.path in _TOKEN_INGEST_PATHS or (
             request.path in ("/api/scrobble", "/api/convert") and request.headers.get("Authorization", "").startswith("Bearer ")
         ):
             return None
-        if request.path == "/login":
+        if request.path == "/login" or request.path.startswith("/join/"):
             return None
         if g.user is not None:
             expected = session.get("csrf_token", "")
@@ -288,11 +303,19 @@ def load_user_and_check_csrf():
     return None
 
 
+@app.teardown_request
+def _put_person_back(_exc):
+    if "came_from" in g:
+        people.switch(g.pop("came_from"))
+
+
 @app.after_request
 def apply_security_headers(resp: Response) -> Response:
+    if resp.is_streamed and not resp.direct_passthrough and people.whoever() != people.NOBODY:
+        resp.response = people.stream(resp.response)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
-    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if request.is_secure or request.headers.get("X-Forwarded-Proto") == "https":
         resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -450,6 +473,39 @@ def login():
     return render_template("login.html", error=error, first_run=first_run, setup_code=code[:12])
 
 
+@app.route("/join/<code>", methods=["GET", "POST"])
+def join_page(code: str):
+    ip = request.remote_addr or "unknown"
+    blocked, retry_after = _login_limiter.is_blocked(ip)
+    if blocked:
+        return _error_page(429, "Too Many Tries", f"Try again in {max(1, retry_after // 60)} minute(s).")
+    invite = storage.get_invite(code)
+    if not invite:
+        _login_limiter.record_failure(ip)
+        return _error_page(404, "This Link Has Expired", "It was already used, or it's too old. Ask for a new one.")
+    account = storage.get_user_by_id(invite["user_id"]) if invite["user_id"] else None
+    name, error = (account or {}).get("username", ""), None
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        name = name or request.form.get("username", "").strip()
+        if not hmac.compare_digest(request.form.get("csrf_token", ""), session.get("csrf_token", "") or "-"):
+            error = "That page was open too long. Try again."
+        elif password != request.form.get("confirm", ""):
+            error = "Passwords don't match."
+        else:
+            try:
+                storage.join(code, name, password)
+            except ValueError as exc:
+                error = str(exc)
+            else:
+                _start_session(storage.authenticate_user(name, password))
+                return redirect(url_for("index"))
+    page = render_template("join.html", error=error, username=name, returning=bool(account))
+    resp = Response(page, status=400 if error else 200)
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
 @app.route("/logout")
 def logout():
     session.clear()
@@ -461,7 +517,6 @@ def logout():
 def index():
     if (
         g.user
-        and g.user.get("role") == "admin"
         and storage.get_config("setup_completed") != "1"
         and not _active_pollers(storage.get_all_config())
         and storage.plays_count() == 0
@@ -495,7 +550,7 @@ def pipeline_page():
 
 
 @app.route("/logs")
-@admin_required
+@login_required
 def logs_page():
     return render_template("logs.html", active_nav="logs")
 
@@ -507,9 +562,12 @@ def account_page():
 
 
 @app.route("/settings")
-@admin_required
+@login_required
 def settings_page():
     cfg = storage.get_all_config()
+    if not people.is_main():
+        for key in security.SENSITIVE_KEYS | {"spotify_client_id"}:
+            cfg[key] = storage.own_value(key)
     return render_template(
         "settings.html",
         active_nav="settings",
@@ -519,6 +577,7 @@ def settings_page():
         has_lastfm_secret=bool(cfg.get("lastfm_api_secret")),
         has_lastfm_session=bool(cfg.get("lastfm_session_key")),
         has_listenbrainz_token=bool(cfg.get("listenbrainz_token")),
+        shared_lastfm=bool(not people.is_main() and not cfg.get("lastfm_api_key") and storage.get_config("lastfm_api_key")),
     )
 
 
@@ -528,11 +587,11 @@ def health():
 
 
 _snapshot_lock = threading.Lock()
-_snapshot_cache: dict = {}
+_snapshot_cache: dict = people.each(dict)
 
 
 def _db_snapshot() -> dict:
-    gen = (str(storage.DB_PATH), storage.write_generation())
+    gen = (str(storage.db_path()), storage.write_generation())
     with _snapshot_lock:
         if _snapshot_cache.get("gen") == gen:
             return _snapshot_cache["data"]
@@ -568,7 +627,9 @@ def _build_status_payload(snap: Optional[dict] = None) -> dict:
 
 
 _stream_lock = threading.Lock()
-_stream_cache: dict = {}
+STREAMS_PER_PERSON = 6
+_open_streams: list = people.each(list)
+_stream_cache: dict = people.each(dict)
 
 
 def _stream_event(ver: int) -> str:
@@ -598,31 +659,44 @@ def api_status():
 @app.route("/api/stream")
 @login_required
 def api_stream():
+    mine = object()
+    with _state_cond:
+        _open_streams.append(mine)
+        while len(_open_streams) > STREAMS_PER_PERSON:
+            _open_streams.pop(0)
+
     def generate():
         last_ver = -1
-        while True:
+        try:
+            while True:
+                with _state_cond:
+                    _state_cond.wait_for(lambda: _state_version[0] != last_ver or mine not in _open_streams, timeout=15)
+                    ver = _state_version[0]
+                    if mine not in _open_streams:
+                        return
+                if ver != last_ver:
+                    last_ver = ver
+                    yield _stream_event(ver)
+                else:
+                    yield ": keepalive\n\n"
+        finally:
             with _state_cond:
-                if _state_version == last_ver:
-                    _state_cond.wait(timeout=15)
-                ver = _state_version
-            if ver != last_ver:
-                last_ver = ver
-                yield _stream_event(ver)
-            else:
-                yield ": keepalive\n\n"
+                if mine in _open_streams:
+                    _open_streams.remove(mine)
 
     return Response(
-        stream_with_context(generate()),
+        generate(),
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
 @app.route("/api/logs")
-@admin_required
+@login_required
 def api_logs():
     level = request.args.get("level", "ALL").upper()
-    entries = list(_log_buffer)
+    mine = people.current()
+    entries = [{k: v for k, v in e.items() if k != "space"} for e in list(_log_buffer) if e["space"] == mine]
     if level != "ALL":
         entries = [e for e in entries if e["level"] == level]
     return jsonify({"items": entries[-200:]})
@@ -676,7 +750,7 @@ def api_override_track():
 
 
 @app.route("/api/backup", methods=["GET", "POST"])
-@admin_required
+@login_required
 def api_backup():
     password = str((request.get_json(silent=True) or {}).get("password") or "") if request.method == "POST" else ""
     try:
@@ -692,7 +766,7 @@ def api_backup():
 
 
 @app.route("/api/restore", methods=["POST"])
-@admin_required
+@login_required
 def api_restore():
     upload = request.files.get("file")
     if not upload:
@@ -750,7 +824,7 @@ def api_account_profile():
 @admin_required
 def api_users():
     if request.method == "GET":
-        return jsonify({"items": storage.list_users()})
+        return jsonify(_people_list())
     data = request.json or {}
     try:
         created = storage.create_user(
@@ -758,9 +832,102 @@ def api_users():
             password=str(data.get("password", "")),
             role=str(data.get("role", "user")),
         )
+        created.pop("space", None)
         return jsonify({"ok": True, "user": created})
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+SHARED_NAMES = {"plex": "Plex", "jellyfin": "Jellyfin"}
+
+
+def _shared_ready(kind: str) -> bool:
+    with people.acting_as(people.MAIN):
+        cfg = storage.get_all_config()
+    return bool(cfg.get(f"{kind}_enabled") == "1" and all(cfg.get(k) for k in storage.SHARED_SERVERS[kind]))
+
+
+def _people_list() -> dict:
+    names = {kind: storage.shared_accounts(kind) for kind in SHARED_NAMES}
+    items = []
+    for user in storage.list_users():
+        space = user.pop("space")
+        user["main"] = space == people.MAIN
+        user["you"] = user["id"] == g.user["id"]
+        user["shared"] = {kind: names[kind].get(space, "") for kind in SHARED_NAMES}
+        items.append(user)
+    return {
+        "items": items,
+        "invites": storage.list_invites(),
+        "servers": [kind for kind in SHARED_NAMES if _shared_ready(kind)],
+        "players": {"limit": _player_limit(), "most": MOST_PLAYERS, "suggested": _suggested_players()},
+    }
+
+
+def _join_link(code: str) -> str:
+    return url_for("join_page", code=code)
+
+
+@app.route("/api/invites", methods=["POST"])
+@admin_required
+def api_invite():
+    role = str((request.get_json(silent=True) or {}).get("role") or "user")
+    invite = storage.create_invite(role=role)
+    return jsonify({"ok": True, "link": _join_link(invite["code"]), "expires_at": invite["expires_at"]})
+
+
+@app.route("/api/invites/<invite_id>", methods=["DELETE"])
+@admin_required
+def api_invite_cancel(invite_id: str):
+    storage.cancel_invite(invite_id)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/users/<int:user_id>/reset", methods=["POST"])
+@admin_required
+def api_user_reset_link(user_id: int):
+    if not storage.get_user_by_id(user_id):
+        return jsonify({"ok": False, "error": "That person doesn't exist."}), 404
+    invite = storage.create_invite(user_id=user_id)
+    return jsonify({"ok": True, "link": _join_link(invite["code"]), "expires_at": invite["expires_at"]})
+
+
+@app.route("/api/users/<int:user_id>/shared", methods=["POST"])
+@admin_required
+def api_user_shared(user_id: int):
+    data = request.get_json(silent=True) or {}
+    kind, name = str(data.get("server") or ""), str(data.get("name") or "").strip()[:100]
+    user = storage.get_user_by_id(user_id)
+    if not user or kind not in SHARED_NAMES or user["space"] == people.MAIN:
+        return jsonify({"ok": False, "error": "Choose a person and a server."}), 400
+    if "," in name:
+        return jsonify({"ok": False, "error": "Enter one account name."}), 400
+    if name:
+        if not _shared_ready(kind):
+            return jsonify({"ok": False, "error": f"Connect {SHARED_NAMES[kind]} on the main account first."}), 400
+        with people.acting_as(people.MAIN):
+            mine = {n.strip().lower() for n in storage.get_config(f"{kind}_user").split(",") if n.strip()}
+        if not mine:
+            return jsonify({"ok": False, "error": f"First add the main account's own {SHARED_NAMES[kind]} username in Connections, so nobody else's plays end up there."}), 400
+        taken = mine | {n.lower() for s, n in storage.shared_accounts(kind).items() if s != user["space"]}
+        if name.lower() in taken:
+            return jsonify({"ok": False, "error": "Someone else already uses that account."}), 400
+    storage.set_shared_account(kind, user["space"], name)
+    _poll_wakeup.set()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/players", methods=["POST"])
+@admin_required
+def api_players():
+    try:
+        limit = min(MOST_PLAYERS, max(1, int((request.get_json(silent=True) or {}).get("limit"))))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Choose a number."}), 400
+    with people.acting_as(people.MAIN):
+        storage.set_config("spotify_players", str(limit))
+    _queue_wakeup.set()
+    return jsonify({"ok": True, "limit": limit})
 
 
 @app.route("/api/users/<int:user_id>/role", methods=["POST"])
@@ -774,17 +941,28 @@ def api_user_role(user_id: int):
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 
-@app.route("/api/users/<int:user_id>/password", methods=["POST"])
-@admin_required
-def api_user_reset_password(user_id: int):
-    data = request.json or {}
-    try:
-        new_ver = storage.update_password(user_id, str(data.get("password", "")))
-        if g.user and g.user.get("id") == user_id:
-            session["session_version"] = new_ver
-        return jsonify({"ok": True})
-    except ValueError as exc:
-        return jsonify({"ok": False, "error": str(exc)}), 400
+def _stop_work(space: str) -> None:
+    with people.acting_as(space):
+        importer.stop()
+        transfer.stop()
+        _skip_event.set()
+        _restart_event.set()
+        if _player_desk:
+            _player_desk.close(space)
+        importer.wait(20)
+        transfer.wait(20)
+
+
+def _forget_person(space: str) -> None:
+    if not space:
+        return
+    if _schedule:
+        _schedule.forget(space)
+    if _player_desk:
+        _player_desk.forget(space)
+    shutil.rmtree(spotify_worker.profile_folder(space), ignore_errors=True)
+    with _state_cond:
+        _state_cond.notify_all()
 
 
 @app.route("/api/users/<int:user_id>", methods=["DELETE"])
@@ -792,10 +970,15 @@ def api_user_reset_password(user_id: int):
 def api_user_delete(user_id: int):
     if g.user and g.user.get("id") == user_id:
         return jsonify({"ok": False, "error": "Cannot delete your own active account."}), 400
+    user = storage.get_user_by_id(user_id)
     try:
-        storage.delete_user(user_id)
+        if user and user["space"] != people.MAIN:
+            _stop_work(user["space"])
+        _forget_person(storage.delete_user(user_id, keep_file=request.args.get("keep") == "1"))
         return jsonify({"ok": True})
-    except ValueError as exc:
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        if user and _player_desk:
+            _player_desk.reopen(user["space"])
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 
@@ -883,9 +1066,7 @@ def _source_label(source: str) -> str:
 
 @app.route("/badge.svg")
 def badge_svg():
-    expected = storage.get_config("badge_token")
-    provided = request.args.get("token", "").strip()
-    if not expected or not hmac.compare_digest(provided, expected):
+    if not _let_in(request.args.get("token", "").strip(), "badge_token"):
         return Response("unauthorized", status=401)
 
     st = storage.db_get_status()
@@ -1041,8 +1222,14 @@ def api_clear_queue():
     return jsonify({"ok": True, "removed": removed})
 
 
+def _save_own(key: str, value: str) -> None:
+    if not people.is_main() and key in storage.SHARED_KEYS and not storage.own_value(key) and value == storage.get_config(key):
+        return
+    storage.set_config(key, value)
+
+
 @app.route("/api/settings", methods=["POST"])
-@admin_required
+@login_required
 def api_save_settings():
     data = request.json or {}
     editable = (
@@ -1075,18 +1262,18 @@ def api_save_settings():
     )
     for key in editable:
         if key in data:
-            storage.set_config(key, str(data[key]).strip())
+            _save_own(key, str(data[key]).strip())
 
     if data.get("apple_private_key"):
-        storage.set_config("apple_private_key", str(data["apple_private_key"]).strip())
+        _save_own("apple_private_key", str(data["apple_private_key"]).strip())
     if data.get("spotify_client_secret"):
-        storage.set_config("spotify_client_secret", str(data["spotify_client_secret"]).strip())
+        _save_own("spotify_client_secret", str(data["spotify_client_secret"]).strip())
     if data.get("lastfm_api_secret"):
-        storage.set_config("lastfm_api_secret", str(data["lastfm_api_secret"]).strip())
+        _save_own("lastfm_api_secret", str(data["lastfm_api_secret"]).strip())
     if data.get("listenbrainz_token"):
-        storage.set_config("listenbrainz_token", str(data["listenbrainz_token"]).strip())
+        _save_own("listenbrainz_token", str(data["listenbrainz_token"]).strip())
     if data.get("regenerate_webhook_token"):
-        storage.set_config("webhook_token", secrets.token_hex(20))
+        _save_own("webhook_token", secrets.token_hex(20))
 
     signal_restart()
     return jsonify(
@@ -1288,12 +1475,8 @@ def api_export():
 
 @app.route("/api/convert", methods=["POST"])
 def api_convert():
-    if not session.get("authed"):
-        expected = storage.get_config("webhook_token")
-        auth_header = request.headers.get("Authorization", "")
-        provided = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else ""
-        if not expected or not hmac.compare_digest(provided, expected):
-            return jsonify({"error": "unauthorized"}), 401
+    if g.user is None and not _verify_webhook_token():
+        return jsonify({"error": "unauthorized"}), 401
 
     data = request.json or {}
     raw_url = str(data.get("url", "")).strip()
@@ -1804,23 +1987,28 @@ def api_library_export():
     return jsonify({"count": len(rows), "items": rows})
 
 
-def _verify_webhook_token() -> bool:
-    expected = storage.get_config("webhook_token")
-    if not expected:
-        return False
+def _provided_token() -> str:
     auth_header = request.headers.get("Authorization", "").strip()
-    provided = ""
     for prefix in ("Bearer ", "Token "):
         if auth_header.startswith(prefix):
-            provided = auth_header[len(prefix):].strip()
-            break
-    if not provided:
-        provided = request.args.get("token", "").strip()
+            return auth_header[len(prefix):].strip()
+    provided = request.args.get("token", "").strip()
     if not provided and request.is_json:
-        provided = str((request.get_json(silent=True) or {}).get("token", "")).strip()
-    if not provided:
-        provided = str(request.form.get("token", "")).strip()
-    return bool(provided) and hmac.compare_digest(provided, expected)
+        body = request.get_json(silent=True)
+        provided = str(body.get("token", "")).strip() if isinstance(body, dict) else ""
+    return provided or str(request.form.get("token", "")).strip()
+
+
+def _let_in(provided: str, key: str) -> bool:
+    space = storage.space_for_token(provided, key)
+    if space is None:
+        return False
+    people.switch(space)
+    return True
+
+
+def _verify_webhook_token() -> bool:
+    return _let_in(_provided_token(), "webhook_token")
 
 
 def _after_dispatch(results: list[dict]) -> None:
@@ -1968,7 +2156,7 @@ def _lb_listen_to_track(listen: dict, now_playing: bool) -> Optional[sources.Sou
 def lb_validate_token():
     if not _verify_webhook_token():
         return jsonify({"code": 200, "message": "Token invalid.", "valid": False}), 200
-    return jsonify({"code": 200, "message": "Token valid.", "valid": True, "user_name": "nowheard"})
+    return jsonify({"code": 200, "message": "Token valid.", "valid": True, "user_name": storage.username_here() or "nowheard"})
 
 
 @app.route("/1/submit-listens", methods=["POST"])
@@ -2111,7 +2299,7 @@ def _attach_artist_images(items: list[dict]) -> None:
             for n in missing[:20]:
                 _artist_image(n)
 
-        threading.Thread(target=_run, daemon=True, name="artist-images").start()
+        people.thread(_run, "artist-images").start()
 
 
 def _safe_art_url(url: str) -> str:
@@ -2238,7 +2426,7 @@ def _enabled_clients(cfg: dict) -> list[str]:
 
 
 @app.route("/api/scrobbles/<int:play_id>", methods=["PATCH"])
-@admin_required
+@login_required
 def api_scrobble_edit(play_id: int):
     play = storage.get_play(play_id)
     if not play:
@@ -2256,7 +2444,7 @@ def api_scrobble_edit(play_id: int):
 
 
 @app.route("/api/scrobbles/<int:play_id>", methods=["DELETE"])
-@admin_required
+@login_required
 def api_scrobble_delete(play_id: int):
     ok = storage.delete_play(play_id)
     notify_state_change()
@@ -2264,7 +2452,7 @@ def api_scrobble_delete(play_id: int):
 
 
 @app.route("/api/scrobbles/<int:play_id>/resend", methods=["POST"])
-@admin_required
+@login_required
 def api_scrobble_resend(play_id: int):
     play = storage.get_play(play_id)
     if not play:
@@ -2305,7 +2493,7 @@ def api_import_status():
 
 
 @app.route("/api/import", methods=["POST"])
-@admin_required
+@login_required
 def api_import_start():
     data = request.get_json(silent=True) or {}
     kind = str(data.get("source", "")).strip().lower()
@@ -2329,7 +2517,7 @@ def api_import_start():
 
 
 @app.route("/api/import/upload", methods=["POST"])
-@admin_required
+@login_required
 def api_import_upload():
     try:
         files = request.files.getlist("files")
@@ -2339,20 +2527,20 @@ def api_import_upload():
 
 
 @app.route("/api/import/stop", methods=["POST"])
-@admin_required
+@login_required
 def api_import_stop():
     importer.stop()
     return jsonify({"ok": True})
 
 
 @app.route("/api/import/<int:import_id>/start", methods=["POST"])
-@admin_required
+@login_required
 def api_import_resume(import_id: int):
     return _import_reply(lambda: importer.start(import_id))
 
 
 @app.route("/api/import/<int:import_id>/columns", methods=["POST"])
-@admin_required
+@login_required
 def api_import_columns(import_id: int):
     data = request.get_json(silent=True) or {}
     raw = data.get("columns")
@@ -2366,13 +2554,13 @@ def api_import_columns(import_id: int):
 
 
 @app.route("/api/import/<int:import_id>/undo", methods=["POST"])
-@admin_required
+@login_required
 def api_import_undo(import_id: int):
     return _import_reply(lambda: {"removed": importer.undo(import_id)})
 
 
 @app.route("/api/import/<int:import_id>", methods=["DELETE"])
-@admin_required
+@login_required
 def api_import_discard(import_id: int):
     return _import_reply(lambda: importer.discard(import_id))
 
@@ -2392,19 +2580,19 @@ def _transfer_reply(work):
 
 
 @app.route("/transfer")
-@admin_required
+@login_required
 def transfer_page():
     return render_template("transfer.html", active_nav="transfer", tidal_back=_tidal_back(), tidal_client_id=storage.get_config("tidal_client_id"))
 
 
 @app.route("/api/transfer", methods=["GET"])
-@admin_required
+@login_required
 def api_transfer_home():
     return _transfer_reply(lambda: {"services": transfer.catalog(), "items": transfer.recent()})
 
 
 @app.route("/api/transfer", methods=["POST"])
-@admin_required
+@login_required
 def api_transfer_create():
     data = request.get_json(silent=True) or {}
     dest = str(data.get("dest") or "")
@@ -2425,14 +2613,14 @@ def api_transfer_create():
 
 
 @app.route("/api/transfer/connect/ytmusic", methods=["POST"])
-@admin_required
+@login_required
 def api_transfer_connect_youtube():
     raw = str((request.get_json(silent=True) or {}).get("sign_in") or "")[:50_000]
     return _transfer_reply(lambda: {"account": transfer.service("ytmusic").sign_in(raw)})
 
 
 @app.route("/api/transfer/connect/tidal", methods=["POST"])
-@admin_required
+@login_required
 def api_transfer_connect_tidal():
     client_id = str((request.get_json(silent=True) or {}).get("client_id") or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", client_id):
@@ -2448,7 +2636,7 @@ def _tidal_back() -> str:
 
 
 @app.route("/api/tidal/callback")
-@admin_required
+@login_required
 def api_tidal_callback():
     verifier, state = session.pop("tidal", None) or ("", "")
     code = request.args.get("code", "")
@@ -2463,7 +2651,7 @@ def api_tidal_callback():
 
 
 @app.route("/api/transfer/connect/<key>", methods=["DELETE"])
-@admin_required
+@login_required
 def api_transfer_disconnect(key: str):
     if key not in ("ytmusic", "tidal"):
         return jsonify({"ok": False, "error": "Not found."}), 404
@@ -2472,7 +2660,7 @@ def api_transfer_disconnect(key: str):
 
 
 @app.route("/api/transfer/<int:transfer_id>/sync", methods=["POST"])
-@admin_required
+@login_required
 def api_transfer_sync(transfer_id: int):
     data = request.get_json(silent=True) or {}
     if "on" in data:
@@ -2481,13 +2669,13 @@ def api_transfer_sync(transfer_id: int):
 
 
 @app.route("/api/transfer/lists/<key>")
-@admin_required
+@login_required
 def api_transfer_lists(key: str):
     return _transfer_reply(lambda: {"items": transfer.source_lists(key)})
 
 
 @app.route("/api/transfer/<int:transfer_id>", methods=["GET", "DELETE"])
-@admin_required
+@login_required
 def api_transfer_one(transfer_id: int):
     if request.method == "DELETE":
         return _transfer_reply(lambda: transfer.delete(transfer_id))
@@ -2495,41 +2683,41 @@ def api_transfer_one(transfer_id: int):
 
 
 @app.route("/api/transfer/<int:transfer_id>/songs")
-@admin_required
+@login_required
 def api_transfer_songs(transfer_id: int):
     args = request.args
     return _transfer_reply(lambda: transfer.songs(transfer_id, args.get("state", ""), args.get("offset", 0, type=int), args.get("limit", 50, type=int)))
 
 
 @app.route("/api/transfer/<int:transfer_id>/songs/<int:song_id>", methods=["POST"])
-@admin_required
+@login_required
 def api_transfer_decide(transfer_id: int, song_id: int):
     data = request.get_json(silent=True) or {}
     return _transfer_reply(lambda: {"counts": transfer.decide(transfer_id, song_id, str(data.get("action") or ""), data.get("choice"))})
 
 
 @app.route("/api/transfer/<int:transfer_id>/all", methods=["POST"])
-@admin_required
+@login_required
 def api_transfer_decide_all(transfer_id: int):
     data = request.get_json(silent=True) or {}
     return _transfer_reply(lambda: {"counts": transfer.decide_all(transfer_id, str(data.get("action") or ""), str(data.get("state") or ""))})
 
 
 @app.route("/api/transfer/<int:transfer_id>/search")
-@admin_required
+@login_required
 def api_transfer_search(transfer_id: int):
     return _transfer_reply(lambda: {"items": transfer.search(transfer_id, request.args.get("q", ""))})
 
 
 @app.route("/api/transfer/<int:transfer_id>/lists/<int:list_id>", methods=["POST"])
-@admin_required
+@login_required
 def api_transfer_rename(transfer_id: int, list_id: int):
     data = request.get_json(silent=True) or {}
     return _transfer_reply(lambda: transfer.rename(transfer_id, list_id, str(data.get("name") or "")))
 
 
 @app.route("/api/transfer/<int:transfer_id>/<action>", methods=["POST"])
-@admin_required
+@login_required
 def api_transfer_action(transfer_id: int, action: str):
     if action == "stop":
         transfer.stop()
@@ -2541,7 +2729,7 @@ def api_transfer_action(transfer_id: int, action: str):
 
 
 @app.route("/api/transfer/<int:transfer_id>/file")
-@admin_required
+@login_required
 def api_transfer_file(transfer_id: int):
     left_out = request.args.get("only") == "left-out"
     try:
@@ -2553,13 +2741,22 @@ def api_transfer_file(transfer_id: int):
 
 
 @app.route("/setup")
-@admin_required
+@login_required
 def setup_page():
     return render_template("setup.html", active_nav="setup")
 
 
+def _shared_state() -> dict:
+    if people.is_main():
+        return {}
+    return {
+        kind: {"ready": _shared_ready(kind), "account": storage.shared_server(kind).get(f"{kind}_user", "")}
+        for kind in SHARED_NAMES
+    }
+
+
 @app.route("/api/setup/state")
-@admin_required
+@login_required
 def api_setup_state():
     cfg = storage.get_all_config()
     health = storage.get_token_health()
@@ -2589,10 +2786,11 @@ def api_setup_state():
             "values": {
                 "lastfm_username": cfg.get("lastfm_username", ""),
                 "lastfm_api_key_set": bool(cfg.get("lastfm_api_key")),
+                "lastfm_shared": not people.is_main() and not storage.own_value("lastfm_api_key") and bool(cfg.get("lastfm_api_key") and cfg.get("lastfm_api_secret")),
                 "listenbrainz_username": cfg.get("listenbrainz_username", ""),
                 "listenbrainz_url": cfg.get("listenbrainz_url", ""),
-                "plex_url": cfg.get("plex_url", ""),
-                "jellyfin_url": cfg.get("jellyfin_url", ""),
+                "plex_url": storage.own_value("plex_url") if not people.is_main() else cfg.get("plex_url", ""),
+                "jellyfin_url": storage.own_value("jellyfin_url") if not people.is_main() else cfg.get("jellyfin_url", ""),
                 "subsonic_url": cfg.get("subsonic_url", ""),
                 "subsonic_user": cfg.get("subsonic_user", ""),
                 "maloja_url": cfg.get("maloja_url", ""),
@@ -2600,6 +2798,7 @@ def api_setup_state():
                 "source_mode": cfg.get("source_mode", "apple_music"),
             },
             "health": health,
+            "shared": _shared_state(),
             "endpoint": {"url": base_url, "token": cfg.get("webhook_token", "")},
             "lastfm_callback": f"{base_url}/api/lastfm/callback",
             "completed": storage.get_config("setup_completed") == "1",
@@ -2608,7 +2807,7 @@ def api_setup_state():
 
 
 @app.route("/api/setup/save", methods=["POST"])
-@admin_required
+@login_required
 def api_setup_save():
     data = request.get_json(silent=True) or {}
     allowed = {
@@ -2628,15 +2827,15 @@ def api_setup_save():
         if key in allowed:
             val = str(value or "").strip()
             if val or key in ("discord_client_id", "listenbrainz_url"):
-                storage.set_config(key, val)
+                _save_own(key, val)
         elif key in flags:
-            storage.set_config(key, "1" if value in (True, "1", 1, "true", "on") else "0")
+            _save_own(key, "1" if value in (True, "1", 1, "true", "on") else "0")
     signal_restart()
     return jsonify({"ok": True})
 
 
 @app.route("/api/ytmusic/connect", methods=["POST"])
-@admin_required
+@login_required
 def api_ytmusic_connect():
     raw = str((request.get_json(silent=True) or {}).get("sign_in") or "")[:50_000]
     youtube = transfer.service("ytmusic")
@@ -2651,7 +2850,7 @@ def api_ytmusic_connect():
 
 
 @app.route("/api/ytmusic/scrobbling", methods=["POST"])
-@admin_required
+@login_required
 def api_ytmusic_scrobbling():
     on = (request.get_json(silent=True) or {}).get("on") is True
     if on and not transfer.service("ytmusic").connected():
@@ -2793,11 +2992,13 @@ def api_pipeline_overview():
             "sources": sources_list,
             "clients": clients_list,
             "config": {
-                "plex_url": cfg.get("plex_url", ""),
+                "plex_url": storage.own_value("plex_url") if not people.is_main() else cfg.get("plex_url", ""),
+                "plex_shared": bool(storage.shared_server("plex")),
                 "plex_user": cfg.get("plex_user", ""),
                 "plex_enabled": cfg.get("plex_enabled") == "1",
                 "has_plex_token": bool(cfg.get("plex_token")),
-                "jellyfin_url": cfg.get("jellyfin_url", ""),
+                "jellyfin_url": storage.own_value("jellyfin_url") if not people.is_main() else cfg.get("jellyfin_url", ""),
+                "jellyfin_shared": bool(storage.shared_server("jellyfin")),
                 "jellyfin_user": cfg.get("jellyfin_user", ""),
                 "jellyfin_enabled": cfg.get("jellyfin_enabled") == "1",
                 "has_jellyfin_key": bool(cfg.get("jellyfin_api_key")),
@@ -2842,9 +3043,8 @@ def api_pipeline_overview():
 
 @app.route("/api/discord/presence")
 def api_discord_presence():
-    expected = storage.get_config("badge_token")
     provided = request.args.get("token", "").strip()
-    if g.user is None and (not expected or not hmac.compare_digest(provided, expected)):
+    if not (_let_in(provided, "badge_token") if provided or g.user is None else True):
         return jsonify({"error": "unauthorized"}), 401
     cfg = storage.get_all_config()
     enabled = cfg.get("discord_rpc_enabled") == "1"
@@ -2854,7 +3054,7 @@ def api_discord_presence():
 
 
 @app.route("/api/discord/test", methods=["POST"])
-@admin_required
+@login_required
 def api_discord_test():
     cfg = storage.get_all_config()
     cid = discord_rpc.effective_client_id(cfg)
@@ -2869,11 +3069,13 @@ def api_discord_test():
         "playing": True,
     }
     act = discord_rpc.build_activity_payload(listen, cfg)
+    if not people.is_main():
+        return jsonify({"ok": False, "error": "", "local_available": False, "hint": "Download the companion script and run it on the computer where Discord is open."})
     ok = _discord_ipc.set_activity(cid, act)
     if ok:
         _discord_state.update(ok=True, error="", user=_discord_ipc.user, activity=act)
         if cfg.get("discord_rpc_enabled") != "1":
-            threading.Timer(30, _sync_local_discord_rpc).start()
+            threading.Timer(30, people.bound(_sync_local_discord_rpc)).start()
         return jsonify({"ok": True, "user": _discord_ipc.user, "mode": "local"})
     return jsonify(
         {
@@ -2921,23 +3123,28 @@ def api_discord_companion():
 
 
 @app.route("/api/pipeline/discord", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_discord():
     data = request.json or {}
     for k in ("discord_client_id", "discord_display_mode", "discord_button1_label", "discord_button1_platform", "discord_button2_label", "discord_button2_url"):
         if k in data:
-            storage.set_config(k, str(data.get(k, "")).strip())
+            _save_own(k, str(data.get(k, "")).strip())
     for k in ("discord_rpc_enabled", "discord_button1_enabled", "discord_button2_enabled"):
         if k in data:
-            storage.set_config(k, "1" if data.get(k) else "0")
+            _save_own(k, "1" if data.get(k) else "0")
     notify_state_change()
     return jsonify({"ok": True})
 
 
 @app.route("/api/pipeline/sources", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_save_sources():
     data = request.json or {}
+    for kind, name in SHARED_NAMES.items():
+        if storage.shared_server(kind):
+            data = {k: v for k, v in data.items() if not k.startswith(f"{kind}_")}
+        elif people.is_main() and storage.shared_accounts(kind) and not str(data.get(f"{kind}_user", "x")).strip():
+            return jsonify({"ok": False, "error": f"Keep your own {name} username filled in. Other people share this server, and their plays would end up in your history."}), 400
     plain_keys = (
         "plex_url",
         "plex_user",
@@ -2966,7 +3173,7 @@ def api_pipeline_save_sources():
 
 
 @app.route("/api/pipeline/test/<service>", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_test(service: str):
     cfg = storage.get_all_config()
     try:
@@ -2992,7 +3199,7 @@ def api_pipeline_test(service: str):
 
 
 @app.route("/api/pipeline/clients", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_clients():
     data = request.json or {}
     mapping = {
@@ -3017,7 +3224,7 @@ def api_pipeline_clients():
 
 
 @app.route("/api/pipeline/transformers/presets", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_tf_presets():
     data = request.json or {}
     for k in ("tf_strip_video_tags", "tf_strip_remaster", "tf_strip_feat"):
@@ -3027,18 +3234,13 @@ def api_pipeline_tf_presets():
 
 
 @app.route("/api/pipeline/transformers", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_tf_add():
-    import re as _re
-
     data = request.json or {}
     pattern = str(data.get("pattern", "")).strip()
-    if not pattern:
-        return jsonify({"ok": False, "error": "Regex pattern is required."}), 400
-    try:
-        _re.compile(pattern)
-    except _re.error as exc:
-        return jsonify({"ok": False, "error": f"Invalid regex: {exc}"}), 400
+    problem = pipeline.check_rule(pattern, str(data.get("replacement", ""))) if pattern else "Enter something to find."
+    if problem:
+        return jsonify({"ok": False, "error": problem}), 400
     rid = storage.add_transformer(
         name=str(data.get("name", "Custom Rule")),
         field=str(data.get("field", "track")),
@@ -3050,7 +3252,7 @@ def api_pipeline_tf_add():
 
 
 @app.route("/api/pipeline/transformers/<int:rule_id>/toggle", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_tf_toggle(rule_id: int):
     data = request.json or {}
     storage.toggle_transformer(rule_id, bool(data.get("enabled")))
@@ -3058,7 +3260,7 @@ def api_pipeline_tf_toggle(rule_id: int):
 
 
 @app.route("/api/pipeline/transformers/<int:rule_id>", methods=["DELETE"])
-@admin_required
+@login_required
 def api_pipeline_tf_delete(rule_id: int):
     storage.delete_transformer(rule_id)
     return jsonify({"ok": True})
@@ -3077,7 +3279,7 @@ def api_pipeline_tf_test():
 
 
 @app.route("/api/pipeline/dlq/<int:item_id>/retry", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_dlq_retry(item_id: int):
     entry = storage.dlq_get(item_id)
     if not entry:
@@ -3091,7 +3293,7 @@ def api_pipeline_dlq_retry(item_id: int):
 
 
 @app.route("/api/pipeline/dlq/retry-all", methods=["POST"])
-@admin_required
+@login_required
 def api_pipeline_dlq_retry_all():
     cfg = storage.get_all_config()
     items = storage.dlq_list(limit=100)
@@ -3106,7 +3308,7 @@ def api_pipeline_dlq_retry_all():
 
 
 @app.route("/api/pipeline/dlq/<int:item_id>", methods=["DELETE"])
-@admin_required
+@login_required
 def api_pipeline_dlq_delete(item_id: int):
     storage.dlq_remove(item_id)
     notify_state_change()
@@ -3114,7 +3316,7 @@ def api_pipeline_dlq_delete(item_id: int):
 
 
 @app.route("/api/pipeline/dlq", methods=["DELETE"])
-@admin_required
+@login_required
 def api_pipeline_dlq_clear():
     storage.dlq_clear()
     notify_state_change()
@@ -3290,275 +3492,443 @@ def _retry_failed_scrobbles(cfg: dict[str, str]) -> None:
         notify_state_change()
 
 
+def _poll_once(name: str, fn, cfg: dict) -> None:
+    added = _run_poller(name, fn, cfg)
+    if added > 0:
+        log.info("Queued %d new track(s).", added)
+        _queue_wakeup.set()
+        notify_state_change()
+
+
+class PollSchedule:
+    WORKERS = 6
+    AT_ONCE = 3
+
+    def __init__(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        self._pool = ThreadPoolExecutor(max_workers=self.WORKERS, thread_name_prefix="poll")
+        self._busy: dict[str, set[str]] = {}
+        self._due: dict[tuple[str, str], float] = {}
+        self._lock = threading.Lock()
+
+    def _start(self, space: str, name: str, every: float, work, *args) -> None:
+        with self._lock:
+            busy = self._busy.setdefault(space, set())
+            if name in busy or len(busy) >= self.AT_ONCE or time.monotonic() < self._due.get((space, name), 0.0):
+                return
+            busy.add(name)
+            self._due[(space, name)] = time.monotonic() + every
+        inner = people.bound(work)
+
+        def run() -> None:
+            try:
+                inner(*args)
+            except people.NotSignedIn:
+                pass
+            except Exception:
+                log.exception("Background check %s failed", name)
+            finally:
+                with self._lock:
+                    busy.discard(name)
+
+        self._pool.submit(run)
+
+    def check(self) -> float:
+        soonest = 10.0
+        for space in storage.spaces():
+            try:
+                with people.acting_as(space):
+                    cfg = storage.get_all_config()
+                    self._start(space, "retry", 60, _retry_failed_scrobbles, cfg)
+                    self._start(space, "tidy", 86400, storage.prune_old_records)
+                    jobs = _active_pollers(cfg)
+                    if not jobs:
+                        continue
+                    try:
+                        interval = min(300, max(5, int(cfg.get("poll_interval", "5"))))
+                    except ValueError:
+                        interval = 5
+                    for name, fn in jobs:
+                        self._start(space, name, interval - 0.5, _poll_once, name, fn, cfg)
+                    soonest = min(soonest, interval)
+            except people.NotSignedIn:
+                continue
+            except Exception as exc:
+                log.warning("Couldn't check for new plays: %s", exc)
+        return soonest
+
+    def forget(self, space: str) -> None:
+        with self._lock:
+            self._busy.pop(space, None)
+            for key in [k for k in self._due if k[0] == space]:
+                self._due.pop(key)
+
+    def finish(self) -> None:
+        self._pool.shutdown(wait=True)
+
+
+_schedule: Optional[PollSchedule] = None
+
+
 def source_poller_loop() -> None:
-    next_retry = 0.0
-    pool = None
+    global _schedule
+    _schedule = PollSchedule()
     while True:
-        cfg = storage.get_all_config()
-        if time.monotonic() >= next_retry:
-            _retry_failed_scrobbles(cfg)
-            next_retry = time.monotonic() + 60
-        jobs = _active_pollers(cfg)
-        if not jobs:
-            _restart_event.wait(timeout=10)
-            continue
+        wait = _schedule.check()
+        _poll_wakeup.wait(timeout=wait)
+        _poll_wakeup.clear()
 
-        try:
-            interval = min(300, max(5, int(cfg.get("poll_interval", "5"))))
-        except ValueError:
-            interval = 5
 
-        if len(jobs) == 1:
-            added = _run_poller(jobs[0][0], jobs[0][1], cfg)
-        else:
-            if pool is None:
-                from concurrent.futures import ThreadPoolExecutor
+def _total_memory_gb() -> float:
+    try:
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+            try:
+                total = min(total, int(Path(path).read_text().strip()))
+            except (OSError, ValueError):
+                continue
+        return total / 1024**3
+    except (ValueError, OSError, AttributeError):
+        return 0.0
 
-                pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="poll")
-            futures = [pool.submit(_run_poller, name, fn, cfg) for name, fn in jobs]
-            added = 0
-            for fut in futures:
-                try:
-                    added += fut.result(timeout=120)
-                except Exception as exc:
-                    log.warning("Poller error: %s", exc)
 
-        if added > 0:
-            log.info("Queued %d new track(s).", added)
-            _queue_wakeup.set()
-            notify_state_change()
+MOST_PLAYERS = 6
 
-        _restart_event.wait(timeout=interval)
+
+def _suggested_players() -> int:
+    memory = _total_memory_gb()
+    return 1 if memory < 6 else 2 if memory < 12 else 3
+
+
+def _player_limit() -> int:
+    with people.acting_as(people.MAIN):
+        chosen = storage.get_config("spotify_players")
+    try:
+        return min(MOST_PLAYERS, max(1, int(chosen)))
+    except ValueError:
+        return _suggested_players()
 
 
 def _browser_needed() -> bool:
     return storage.has_pending_tracks() or _spotify_player.wanted()
 
 
-def playback_worker_loop() -> None:
-    backoff = 5
-    last_prune = 0.0
-    while True:
-        _restart_event.clear()
+def _wants_player() -> bool:
+    cfg = storage.get_all_config()
+    if not cfg.get("spotify_sp_dc"):
+        return False
+    if _spotify_player.wanted():
+        return True
+    if sources.in_quiet_hours(cfg.get("quiet_hours_start", ""), cfg.get("quiet_hours_end", "")) or cfg.get("sync_paused") == "1":
+        return False
+    return cfg.get("idle_sleep_minutes") == "0" and people.is_main() or storage.has_pending_tracks()
+
+
+class PlayerDesk:
+    TURN = 600
+    SPARE = 20
+
+    def __init__(self, play=None) -> None:
+        self._play = play or _play_for_person
+        self._lock = threading.Lock()
+        self._playing: dict[str, float] = {}
+        self._waiting: dict[str, float] = {}
+        self._not_before: dict[str, float] = {}
+        self._failures: dict[str, int] = {}
+        self._behind: set[str] = set()
+
+    def others_waiting(self) -> bool:
+        return bool(self._waiting)
+
+    def turn_is_over(self, space: str, busy: bool, idle_for: float) -> bool:
+        if not self._waiting:
+            return False
+        if not busy:
+            return idle_for >= self.SPARE
+        return time.monotonic() - self._playing.get(space, 0.0) >= self.TURN
+
+    def behind(self, space: str) -> bool:
+        return space in self._behind
+
+    def caught_up(self, space: str) -> None:
+        self._behind.discard(space)
+
+    def playing(self) -> int:
+        return len(self._playing)
+
+    def close(self, space: str, seconds: float = 20) -> None:
+        self._not_before[space] = float("inf")
+        end = time.monotonic() + seconds
+        while space in self._playing and time.monotonic() < end:
+            time.sleep(0.1)
+
+    def reopen(self, space: str) -> None:
+        self._not_before.pop(space, None)
+
+    def forget(self, space: str) -> None:
+        with self._lock:
+            for kept in (self._waiting, self._not_before, self._failures):
+                kept.pop(space, None)
+            self._behind.discard(space)
+
+    def check(self) -> None:
+        limit = _player_limit()
+        everyone = storage.spaces()
+        now = time.monotonic()
+        wanting = []
+        for space in everyone:
+            if space in self._playing or now < self._not_before.get(space, 0.0):
+                continue
+            try:
+                with people.acting_as(space):
+                    if _wants_player():
+                        wanting.append(space)
+                    else:
+                        self._rest(storage.db_get_status())
+            except people.NotSignedIn:
+                continue
+        with self._lock:
+            self._waiting = {space: self._waiting.get(space, now) for space in wanting}
+            while self._waiting and len(self._playing) < limit:
+                space = min(self._waiting, key=self._waiting.get)
+                self._waiting.pop(space)
+                self._playing[space] = now
+                with people.acting_as(space):
+                    _restart_event.clear()
+                    people.thread(self._run, f"player-{len(self._playing)}", (space,)).start()
+            left = list(self._waiting)
+            self._behind.update(left)
+        for space in left:
+            with people.acting_as(space):
+                status = storage.db_get_status()
+                if status.get("state") != "waiting":
+                    storage.db_set_status("waiting", detail="Waiting for a free Spotify player")
+                    notify_state_change()
+
+    def _rest(self, status: dict) -> None:
         cfg = storage.get_all_config()
         if not storage.is_configured(cfg):
-            storage.db_set_status("not_configured", detail="Configure a music source and Spotify in Settings.")
+            want = ("not_configured", "Configure a music source and Spotify in Settings.")
+        elif cfg.get("sync_paused") == "1":
+            want = ("paused", "Syncing paused by user")
+        else:
+            want = ("sleeping", "Browser sleeping to save RAM until next track")
+        if status.get("state") != want[0] and not (status.get("state") == "error" and want[0] == "sleeping"):
+            storage.db_set_status(want[0], detail=want[1])
             notify_state_change()
-            _restart_event.wait()
-            continue
 
-        if (time.monotonic() - last_prune) > 86400:
-            try:
-                storage.prune_old_records(days=90)
-            except Exception:
-                pass
-            last_prune = time.monotonic()
-
-        storage.reset_stale_playing()
-        spotify_mode = cfg.get("spotify_mode", "free_web")
-        full_track = cfg.get("playback_length", "full") != "fast"
-        notify_url = cfg.get("notify_webhook_url", "")
+    def _run(self, space: str) -> None:
+        worked = False
         try:
-            target_sec = min(180, max(30, int(cfg.get("min_stream_seconds", "42"))))
-        except ValueError:
-            target_sec = 42
-        try:
-            idle_sleep_min = max(0, int(cfg.get("idle_sleep_minutes", "20")))
-        except ValueError:
-            idle_sleep_min = 20
-
-        if idle_sleep_min > 0 and not _browser_needed():
-            storage.db_set_status("sleeping", detail="Browser sleeping to save RAM until next track", target=target_sec)
-            notify_state_change()
-            while not _restart_event.is_set() and not _browser_needed():
-                _queue_wakeup.wait(timeout=5)
-                _queue_wakeup.clear()
-            if _restart_event.is_set():
-                continue
-
-        try:
-            storage.db_set_status("starting", detail="Launching Spotify web session...")
-            notify_state_change()
-            _spotify_player.launch()
-            if not _spotify_player.is_alive():
-                msg = "Spotify session is logged out. Refresh sp_dc in Settings."
-                storage.db_set_status("error", error=msg)
-                notify_state_change()
-                sources.send_expiry_alert(notify_url, "Spotify", msg)
-                _restart_event.wait(timeout=60)
-                continue
-
-            backoff = 5
-            last_activity = time.monotonic()
-            storage.db_set_status("idle", detail="Listening for new tracks", target=target_sec)
-            notify_state_change()
-
-            while not _restart_event.is_set():
-                _spotify_player.process_pending_browser_tasks()
-                if not _spotify_player.is_alive():
-                    storage.db_set_status("error", error="Spotify browser session closed. Restarting...")
-                    notify_state_change()
-                    break
-
-                if storage.get_config("sync_paused") == "1":
-                    _spotify_player.pause()
-                    storage.db_set_status("paused", detail="Syncing paused by user", target=target_sec)
-                    notify_state_change()
-                    _queue_wakeup.wait(timeout=1.5)
-                    _queue_wakeup.clear()
-                    continue
-
-                if sources.in_quiet_hours(cfg.get("quiet_hours_start", ""), cfg.get("quiet_hours_end", "")):
-                    _spotify_player.pause()
-                    storage.db_set_status("idle", detail="Paused during quiet hours", target=target_sec)
-                    notify_state_change()
-                    _restart_event.wait(timeout=5)
-                    continue
-
-                item = storage.claim_latest_pending()
-                if not item:
-                    if _spotify_player.wanted():
-                        last_activity = time.monotonic()
-                    if idle_sleep_min > 0 and (time.monotonic() - last_activity) >= idle_sleep_min * 60:
-                        log.info("No playback for %dm. Sleeping browser to save RAM.", idle_sleep_min)
-                        break
-                    _queue_wakeup.wait(timeout=1.0)
-                    _queue_wakeup.clear()
-                    continue
-
-                last_activity = time.monotonic()
-                _skip_event.clear()
-                track = item["track"]
-                artist = item["artist"]
-                source = item["source"]
-                isrc = item.get("isrc", "")
-                storage.db_set_status(
-                    "syncing",
-                    source=source,
-                    track=track,
-                    artist=artist,
-                    album=item.get("album"),
-                    artwork=item.get("artwork"),
-                    detail="Matching on Spotify...",
-                    elapsed=0,
-                    target=target_sec,
-                )
-                notify_state_change()
-
-                match = _spotify_player.search_track(
-                    track, artist, isrc=isrc, duration=int(item.get("duration") or 0), album=item.get("album") or ""
-                )
-                if not match:
-                    log.info("Not on Spotify (unreleased/local): %s — %s", track, artist)
-                    storage.finish_queue_item(item["id"], "unreleased", error="Not found on Spotify — click Map URL to override")
-                    storage.db_set_status("idle", detail="Listening for new tracks", target=target_sec)
-                    notify_state_change()
-                    continue
-
-                track_id, track_uri = match
-                ok = False
-
-                if spotify_mode == "premium_api":
-                    ok = _spotify_player.play_track_premium_api(track_uri)
-                    if ok:
-                        storage.db_set_status(
-                            "syncing",
-                            source=source,
-                            track=track,
-                            artist=artist,
-                            album=item.get("album"),
-                            artwork=item.get("artwork"),
-                            spotify_uri=track_uri,
-                            detail="Playing on Spotify Premium",
-                            elapsed=target_sec,
-                            target=target_sec,
-                        )
-                        notify_state_change()
-                        _restart_event.wait(timeout=target_sec)
-
-                if not ok:
-                    def on_progress(sec: int, goal: int, detail: str) -> None:
-                        storage.db_set_status(
-                            "syncing",
-                            source=source,
-                            track=track,
-                            artist=artist,
-                            album=item.get("album"),
-                            artwork=item.get("artwork"),
-                            spotify_uri=track_uri,
-                            detail=detail,
-                            elapsed=sec,
-                            target=goal,
-                        )
-                        notify_state_change()
-
-                    for attempt in range(2):
-                        ok = _spotify_player.play_track_free(
-                            track_id=track_id,
-                            target_seconds=target_sec,
-                            stop_event=_restart_event,
-                            on_progress=on_progress,
-                            full_track=full_track,
-                            has_next_fn=storage.has_pending_tracks,
-                            skip_event=_skip_event,
-                        )
-                        if ok or _restart_event.is_set() or _skip_event.is_set():
-                            break
-                        log.warning("Playback attempt %d failed for %s — retrying.", attempt + 1, track)
-
-                if ok:
-                    storage.finish_queue_item(item["id"], "synced", spotify_uri=track_uri)
-                    log.info("Synced: %s — %s (%s)", track, artist, track_uri)
-                else:
-                    storage.finish_queue_item(
-                        item["id"],
-                        "failed",
-                        spotify_uri=track_uri,
-                        error="Playback did not reach minimum stream duration",
-                    )
-
-                if not storage.list_queue(limit=1):
-                    _spotify_player.pause()
-                    storage.db_set_status("idle", detail="Listening for new tracks", target=target_sec)
-                notify_state_change()
-
+            worked = self._play(self, space)
+        except people.NotSignedIn:
+            worked = True
         except Exception as exc:
             log.error("Playback worker error: %s", exc)
-            storage.db_set_status("error", error=str(exc))
-            notify_state_change()
         finally:
-            _spotify_player.shutdown()
             _release_memory()
+            with self._lock:
+                self._playing.pop(space, None)
+                self._failures[space] = 0 if worked else self._failures.get(space, 0) + 1
+                if self._not_before.get(space) != float("inf"):
+                    self._not_before[space] = time.monotonic() + (0 if worked else min(120, 5 * 2 ** min(5, self._failures[space] - 1)))
+            _queue_wakeup.set()
 
-        if not _restart_event.is_set() and not (idle_sleep_min > 0 and not _browser_needed()):
-            _restart_event.wait(timeout=backoff)
-            backoff = min(backoff * 2, 120)
+
+_player_desk: Optional[PlayerDesk] = None
+
+
+def player_desk_loop() -> None:
+    global _player_desk
+    _player_desk = PlayerDesk()
+    while True:
+        try:
+            _player_desk.check()
+        except Exception as exc:
+            log.error("Couldn't check who needs Spotify: %s", exc)
+        _queue_wakeup.wait(timeout=5)
+        _queue_wakeup.clear()
+
+
+def _play_for_person(desk: PlayerDesk, space: str) -> bool:
+    cfg = storage.get_all_config()
+    storage.reset_stale_playing()
+    spotify_mode = cfg.get("spotify_mode", "free_web")
+    full_track = cfg.get("playback_length", "full") != "fast"
+    try:
+        target_sec = min(180, max(30, int(cfg.get("min_stream_seconds", "42"))))
+    except ValueError:
+        target_sec = 42
+    try:
+        idle_sleep_min = max(0, int(cfg.get("idle_sleep_minutes", "20")))
+    except ValueError:
+        idle_sleep_min = 20
+    if not people.is_main() and idle_sleep_min == 0:
+        idle_sleep_min = 20
+
+    def say(state: str, detail: str) -> None:
+        storage.db_set_status(state, detail=detail, target=target_sec)
+        notify_state_change()
+
+    player = _spotify_player._get_current_object()
+    restart = _restart_event._get_current_object()
+    skip = _skip_event._get_current_object()
+    try:
+        say("starting", "Launching Spotify web session...")
+        player.launch()
+        if not player.is_alive():
+            msg = "Spotify session is logged out. Refresh sp_dc in Settings."
+            storage.db_set_status("error", error=msg)
+            notify_state_change()
+            sources.send_expiry_alert(cfg.get("notify_webhook_url", ""), "Spotify", msg)
+            return False
+
+        last_activity = time.monotonic()
+        say("idle", "Listening for new tracks")
+        while not restart.is_set():
+            player.process_pending_browser_tasks()
+            if not player.is_alive():
+                storage.db_set_status("error", error="Spotify browser session closed. Restarting...")
+                notify_state_change()
+                return False
+            if player.wanted():
+                last_activity = time.monotonic()
+            idle_for = time.monotonic() - last_activity
+
+            if storage.get_config("sync_paused") == "1":
+                player.pause()
+                say("paused", "Syncing paused by user")
+                if desk.turn_is_over(space, False, idle_for) or (idle_sleep_min and idle_for >= idle_sleep_min * 60):
+                    return True
+                restart.wait(timeout=1.5)
+                continue
+
+            if sources.in_quiet_hours(cfg.get("quiet_hours_start", ""), cfg.get("quiet_hours_end", "")):
+                player.pause()
+                say("idle", "Paused during quiet hours")
+                if desk.turn_is_over(space, False, idle_for) or (idle_sleep_min and idle_for >= idle_sleep_min * 60):
+                    return True
+                restart.wait(timeout=5)
+                continue
+
+            if desk.turn_is_over(space, storage.has_pending_tracks(), idle_for):
+                return True
+
+            catching_up = desk.behind(space)
+            item = storage.claim_next_heard() if catching_up else storage.claim_latest_pending()
+            if not item:
+                desk.caught_up(space)
+                if idle_sleep_min > 0 and idle_for >= idle_sleep_min * 60:
+                    log.info("No playback for %dm. Sleeping browser to save RAM.", idle_sleep_min)
+                    return True
+                restart.wait(timeout=1.0)
+                continue
+
+            last_activity = time.monotonic()
+            skip.clear()
+            _play_item(desk, player, item, spotify_mode, full_track, target_sec, catching_up, restart, skip)
+            last_activity = time.monotonic()
+            if not storage.has_pending_tracks():
+                player.pause()
+                storage.db_set_status("idle", detail="Listening for new tracks", target=target_sec)
+            notify_state_change()
+        return True
+    except people.NotSignedIn:
+        raise
+    except Exception as exc:
+        log.error("Playback worker error: %s", exc)
+        storage.db_set_status("error", error=str(exc))
+        notify_state_change()
+        return False
+    finally:
+        player.shutdown()
+
+
+def _play_item(desk, player, item: dict, spotify_mode: str, full_track: bool, target_sec: int, catching_up: bool, restart, skip) -> None:
+    about = {key: item.get(key) for key in ("source", "track", "artist", "album", "artwork")}
+
+    def show(detail: str, elapsed: int = 0, target: int = target_sec, uri: Optional[str] = None) -> None:
+        storage.db_set_status("syncing", **about, spotify_uri=uri, detail=detail, elapsed=elapsed, target=target)
+        notify_state_change()
+
+    show("Matching on Spotify...")
+    match = player.search_track(
+        item["track"], item["artist"], isrc=item.get("isrc", ""), duration=int(item.get("duration") or 0), album=item.get("album") or ""
+    )
+    if not match:
+        log.info("Not on Spotify (unreleased/local): %s — %s", item["track"], item["artist"])
+        storage.finish_queue_item(item["id"], "unreleased", error="Not found on Spotify — click Map URL to override")
+        return
+
+    track_id, track_uri = match
+    ok = False
+    if spotify_mode == "premium_api":
+        ok = player.play_track_premium_api(track_uri)
+        if ok:
+            show("Playing on Spotify Premium", target_sec, target_sec, track_uri)
+            restart.wait(timeout=target_sec)
+
+    if not ok:
+        hurry = catching_up or desk.others_waiting()
+        for attempt in range(2):
+            ok = player.play_track_free(
+                track_id=track_id,
+                target_seconds=target_sec,
+                stop_event=restart,
+                on_progress=lambda sec, goal, detail: show(detail, sec, goal, track_uri),
+                full_track=full_track and not hurry,
+                has_next_fn=storage.has_pending_tracks,
+                skip_event=skip,
+                instant_switch=not hurry,
+            )
+            if ok or restart.is_set() or skip.is_set():
+                break
+            log.warning("Playback attempt %d failed for %s — retrying.", attempt + 1, item["track"])
+
+    if ok:
+        storage.finish_queue_item(item["id"], "synced", spotify_uri=track_uri)
+        log.info("Synced: %s — %s (%s)", item["track"], item["artist"], track_uri)
+    else:
+        storage.finish_queue_item(item["id"], "failed", spotify_uri=track_uri, error="Playback did not reach minimum stream duration")
+
+
+def _for_everyone(work, what: str) -> None:
+    for space in storage.spaces():
+        try:
+            with people.acting_as(space):
+                work()
+        except people.NotSignedIn:
+            continue
+        except Exception as exc:
+            log.warning("%s: %s", what, exc)
 
 
 def transfer_sync_loop() -> None:
     while True:
         time.sleep(300)
+        _for_everyone(transfer.sync_due, "Couldn't check transfers for new songs")
+
+
+def _sync_playlists() -> None:
+    cfg = storage.get_all_config()
+    if not storage.has_apple_configured(cfg) or not cfg.get("spotify_sp_dc"):
+        return
+    for item in storage.list_playlist_syncs():
+        if not item.get("auto_sync"):
+            continue
         try:
-            transfer.sync_due()
+            res = _run_playlist_sync(item["id"], force=False)
+            if not res.get("unchanged"):
+                log.info("Auto-synced playlist %s (%d/%d tracks).", res.get("name"), res.get("matched_count", 0), res.get("total_count", 0))
         except Exception as exc:
-            log.warning("Couldn't check transfers for new songs: %s", exc)
+            log.warning("Auto playlist sync failed for %s: %s", item["id"], exc)
 
 
 def playlist_sync_loop() -> None:
     while True:
         time.sleep(1800)
-        cfg = storage.get_all_config()
-        if not storage.has_apple_configured(cfg) or not cfg.get("spotify_sp_dc"):
-            continue
-        for item in storage.list_playlist_syncs():
-            if not item.get("auto_sync"):
-                continue
-            try:
-                res = _run_playlist_sync(item["id"], force=False)
-                if not res.get("unchanged"):
-                    log.info("Auto-synced playlist %s (%d/%d tracks).", res.get("name"), res.get("matched_count", 0), res.get("total_count", 0))
-            except Exception as exc:
-                log.warning("Auto playlist sync failed for %s: %s", item["id"], exc)
+        _for_everyone(_sync_playlists, "Couldn't sync playlists")
 
 
 def start_background_workers() -> None:
@@ -3573,11 +3943,11 @@ def start_background_workers() -> None:
         elif storage.user_count() == 0:
             log.info("Setup code: %s. Open Nowheard in your browser and enter it to create your account.", _setup_code())
         threading.Thread(target=source_poller_loop, daemon=True, name="poller").start()
-        threading.Thread(target=playback_worker_loop, daemon=True, name="player").start()
+        threading.Thread(target=player_desk_loop, daemon=True, name="players").start()
         threading.Thread(target=playlist_sync_loop, daemon=True, name="playlists").start()
         threading.Thread(target=transfer_sync_loop, daemon=True, name="transfer-sync").start()
-        importer.continue_after_restart()
-        transfer.continue_after_restart()
+        _for_everyone(importer.continue_after_restart, "Couldn't continue an import")
+        _for_everyone(transfer.continue_after_restart, "Couldn't continue a transfer")
 
 
 if os.getenv("NOWHEARD_START_WORKERS") == "1" or os.getenv("AIRSCROBBLE_START_WORKERS") == "1":

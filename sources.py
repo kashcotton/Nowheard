@@ -11,6 +11,7 @@ from typing import Any, Optional
 import jwt
 import requests
 
+import people
 import songkeys
 import storage
 
@@ -20,7 +21,7 @@ APPLE_API_BASE = "https://api.music.apple.com/v1"
 APPLE_WEB_BASE = "https://music.apple.com"
 LASTFM_API_BASE = "https://ws.audioscrobbler.com/2.0/"
 
-_ALERT_COOLDOWN: dict[str, float] = {}
+_ALERT_COOLDOWN: dict[str, float] = people.each(dict)
 
 
 @dataclass
@@ -442,7 +443,7 @@ class AppleMusicClient:
                 return idx, self.search_catalog_song(cfg, storefront, tr.get("track", ""), tr.get("artist", ""))
 
             with ThreadPoolExecutor(max_workers=4) as pool:
-                for idx, apple_id in pool.map(_lookup, unresolved_indices):
+                for idx, apple_id in pool.map(people.bound(_lookup), unresolved_indices):
                     if apple_id:
                         pre_map[idx] = apple_id
 

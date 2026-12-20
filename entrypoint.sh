@@ -17,4 +17,4 @@ pactl set-default-sink virtual_output 2>/dev/null || true
 
 export AIRSCROBBLE_START_WORKERS=1
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
-exec gunicorn --workers 1 --worker-class gthread --threads "${GUNICORN_THREADS:-8}" --bind 0.0.0.0:5000 --timeout 120 --access-logfile - app:app
+exec gunicorn --workers 1 --worker-class gthread --threads "${GUNICORN_THREADS:-32}" --bind 0.0.0.0:5000 --timeout 120 --access-logfile - app:app

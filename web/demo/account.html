@@ -94,7 +94,7 @@
   <section class="panel p-6 space-y-4">
     <div class="flex items-center justify-between gap-2">
       <h2 class="text-[15px] font-semibold">Your Sign-In</h2>
-      <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-fill-2 text-ink uppercase">admin</span>
+      <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-fill-2 text-ink">Admin</span>
     </div>
     <form id="profile-form" class="space-y-4">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -126,34 +126,44 @@
 
   
   <section class="panel p-6 space-y-5">
-    <div>
-      <h2 class="text-[15px] font-semibold">People</h2>
-      <p class="text-xs text-ink-2 mt-0.5">Give someone else access. Users can look around and export. Only admins can import or change settings.</p>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="flex-1 min-w-[220px]">
+        <h2 class="text-[15px] font-semibold">People</h2>
+        <p class="text-[13px] text-ink-2 mt-0.5">Everyone has their own history, stats, and connections. Admins can add and remove people, but can't see their music here.</p>
+      </div>
+      <button type="button" id="invite-btn" class="btn-accent">Invite Someone</button>
     </div>
-
-    <form id="create-user-form" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-      <div>
-        <label for="person-username" class="block text-xs font-medium text-ink-2 mb-1.5">Username</label>
-        <input id="person-username" type="text" name="username" required minlength="2" maxlength="48" placeholder="alex" class="field text-xs">
+    <div id="link-box" class="hidden rounded-xl bg-fill p-4 space-y-2.5" role="status">
+      <p id="link-text" class="text-[13px] text-ink-2"></p>
+      <div class="flex items-center gap-2">
+        <input id="link-value" type="text" readonly aria-label="Link to send" class="field font-mono text-xs">
+        <button type="button" id="link-copy" class="btn-secondary shrink-0">Copy</button>
       </div>
-      <div>
-        <label for="person-password" class="block text-xs font-medium text-ink-2 mb-1.5">Password</label>
-        <input id="person-password" type="password" name="password" required minlength="8" placeholder="At least 8 characters" class="field text-xs">
-      </div>
-      <div>
-        <label for="person-role" class="block text-xs font-medium text-ink-2 mb-1.5">Role</label>
-        <select id="person-role" name="role" class="field text-xs">
-          <option value="user">User</option>
-          <option value="admin">Admin</option>
-        </select>
-      </div>
-      <button type="submit" id="create-user-btn" class="btn-accent !py-2.5">Add Person</button>
-    </form>
-    <p id="users-msg" class="text-xs font-medium hidden"></p>
-
+    </div>
     <div id="users-list" class="divide-y divide-sep/[0.06] border-t border-sep/[0.08]">
-      <div class="py-6 text-center text-xs text-ink-2">Loading…</div>
+      <p class="py-6 text-center text-[13px] text-ink-2">Loading…</p>
     </div>
+    <div id="invites-wrap" class="hidden">
+      <h3 class="text-[13px] font-semibold text-ink-2">Unused Invites</h3>
+      <div id="invites-list" class="divide-y divide-sep/[0.06]"></div>
+    </div>
+  </section>
+
+  <section id="shared" class="panel p-6 space-y-4 hidden">
+    <div>
+      <h2 class="text-[15px] font-semibold">Shared Media Server</h2>
+      <p class="text-[13px] text-ink-2 mt-0.5">Enter each person's account name on your server. Their plays then go to their own history, with nothing for them to set up.</p>
+    </div>
+    <div id="shared-list" class="divide-y divide-sep/[0.06]"></div>
+  </section>
+
+  <section id="players" class="panel p-6 space-y-3 hidden">
+    <h2 class="text-[15px] font-semibold">Spotify Players</h2>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <label for="player-limit" class="flex-1 min-w-[220px] text-[13px] text-ink-2">How many people can play on Spotify at the same time. Others take turns and catch up after.</label>
+      <select id="player-limit" class="field !w-auto"></select>
+    </div>
+    <p class="text-[13px] text-ink-2">Each one runs its own browser, so more players need more memory.</p>
   </section>
   
 </div>
@@ -194,80 +204,140 @@ $('profile-form').addEventListener('submit', async e => {
   }
 });
 
-const usersListEl = $('users-list');
+
+const { json, toast, ask } = NH;
+const SERVERS = { plex: 'Plex', jellyfin: 'Jellyfin' };
+let people = [];
+const when = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
 async function loadUsers() {
-  if (!usersListEl) return;
-  const r = await fetch('/api/users');
-  if (!r.ok) return;
-  const data = await r.json();
-  const items = data.items || [];
-  usersListEl.innerHTML = items.map(u => `
-    <div class="py-3.5 flex flex-wrap items-center justify-between gap-3">
+  const data = await json('/api/users');
+  people = data.items || [];
+  $('users-list').innerHTML = people.map((u) => `
+    <div class="py-3.5 flex flex-wrap items-center justify-between gap-3" data-person="${u.id}">
       <div class="flex items-center gap-2.5 min-w-0">
-        <span class="text-sm font-semibold text-ink">${escapeHtml(u.username)}</span>
-        <span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${u.role === 'admin' ? 'bg-accent/15 text-accent' : 'bg-fill-2 text-ink-2'}">${escapeHtml(u.role)}</span>
+        <span class="text-[15px] font-semibold truncate">${escapeHtml(u.username)}</span>
+        ${u.role === 'admin' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent">Admin</span>' : ''}
+        ${u.you ? '<span class="text-[13px] text-ink-2">You</span>' : ''}
       </div>
-      <div class="flex items-center gap-2">
-        <button type="button" onclick="toggleRole(${u.id}, '${u.role === 'admin' ? 'user' : 'admin'}')" class="btn-secondary !py-1 !px-3 !text-xs">${u.role === 'admin' ? 'Make User' : 'Make Admin'}</button>
-        <button type="button" onclick="resetPw(${u.id}, '${escapeHtml(u.username).replace(/'/g, "\\'")}')" class="btn-secondary !py-1 !px-3 !text-xs">Reset Password</button>
-        <button type="button" onclick="removeUser(${u.id}, '${escapeHtml(u.username).replace(/'/g, "\\'")}')" class="btn-secondary !py-1 !px-3 !text-xs text-red">Remove</button>
-      </div>
-    </div>
-  `).join('');
+      ${u.you ? '' : `<div class="flex flex-wrap items-center gap-2">
+        ${u.main ? '' : `<button type="button" data-do="role" class="btn-secondary !py-1 !px-3 !text-xs">${u.role === 'admin' ? 'Remove Admin' : 'Make Admin'}</button>`}
+        <button type="button" data-do="reset" class="btn-secondary !py-1 !px-3 !text-xs">Reset Password</button>
+        ${u.main ? '' : '<button type="button" data-do="remove" class="btn-secondary !py-1 !px-3 !text-xs !text-red">Remove</button>'}
+      </div>`}
+    </div>`).join('');
+  const invites = data.invites || [];
+  $('invites-wrap').classList.toggle('hidden', !invites.length);
+  $('invites-list').innerHTML = invites.map((i) => `
+    <div class="py-2.5 flex items-center justify-between gap-3 text-[13px]">
+      <span class="text-ink-2">${i.role === 'admin' ? 'Admin invite' : 'Invite'}, works until ${when(i.expires_at)}</span>
+      <button type="button" data-cancel-invite="${escapeHtml(i.id)}" class="btn-secondary !py-1 !px-3 !text-xs">Cancel</button>
+    </div>`).join('');
+  const others = people.filter((u) => !u.main);
+  const servers = data.servers || [];
+  $('shared').classList.toggle('hidden', !others.length || !servers.length);
+  $('shared-list').innerHTML = others.map((u) => `
+    <div class="py-3.5 flex flex-wrap items-center gap-3">
+      <span class="w-32 text-[15px] font-medium truncate">${escapeHtml(u.username)}</span>
+      ${servers.map((k) => `<input type="text" data-shared="${k}" data-id="${u.id}" value="${escapeHtml(u.shared[k])}" data-saved="${escapeHtml(u.shared[k])}" maxlength="100" autocapitalize="none" autocomplete="off" spellcheck="false" aria-label="${SERVERS[k]} account for ${escapeHtml(u.username)}" placeholder="${SERVERS[k]} account name" class="field !w-auto flex-1 min-w-[160px]">`).join('')}
+    </div>`).join('');
+  $('players').classList.toggle('hidden', !others.length);
+  const p = data.players;
+  $('player-limit').innerHTML = Array.from({ length: p.most }, (_, i) => `<option value="${i + 1}" ${i + 1 === p.limit ? 'selected' : ''}>${i + 1}${i + 1 === p.suggested ? ' (suggested)' : ''}</option>`).join('');
 }
 
-const createForm = $('create-user-form');
-if (createForm) {
-  createForm.addEventListener('submit', async e => {
-    e.preventDefault();
-    const msg = $('users-msg');
-    const fd = Object.fromEntries(new FormData(createForm));
-    const r = await fetch('/api/users', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(fd),
-    });
-    const j = await r.json();
-    msg.textContent = j.ok ? (j.user.username + ' can now sign in.') : (j.error || 'Couldn’t add that person.');
-    msg.className = 'text-xs font-medium ' + (j.ok ? 'text-green' : 'text-red');
-    if (j.ok) {
-      createForm.reset();
-      loadUsers();
-    }
-  });
+function showLink(d, text) {
+  $('link-text').textContent = text;
+  $('link-value').value = location.origin + d.link;
+  $('link-box').classList.remove('hidden');
+  $('link-value').focus();
+  $('link-value').select();
+}
+
+$('link-copy').addEventListener('click', async () => {
+  $('link-value').select();
+  try { await navigator.clipboard.writeText($('link-value').value); } catch (e) { document.execCommand('copy'); }
+  $('link-copy').textContent = 'Copied';
+  setTimeout(() => { $('link-copy').textContent = 'Copy'; }, 1500);
+});
+
+$('invite-btn').addEventListener('click', async () => {
+  const d = await json('/api/invites', { method: 'POST', body: { role: 'user' } });
+  if (!d.ok) return toast(d.error || 'Couldn’t make a link.', false);
+  showLink(d, `Send this link to one person. It works once, until ${when(d.expires_at)}. They choose their own username and password.`);
   loadUsers();
-}
+});
 
-async function toggleRole(id, nextRole) {
-  const r = await fetch('/api/users/' + id + '/role', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ role: nextRole }),
+const ACTIONS = {
+  async role(u) {
+    const d = await json(`/api/users/${u.id}/role`, { method: 'POST', body: { role: u.role === 'admin' ? 'user' : 'admin' } });
+    if (!d.ok) toast(d.error || 'Couldn’t change that.', false);
+  },
+  async reset(u) {
+    const d = await json(`/api/users/${u.id}/reset`, { method: 'POST' });
+    if (!d.ok) return toast(d.error || 'Couldn’t make a link.', false);
+    showLink(d, `Send this link to ${u.username} so they can choose a new password. It works once, for 24 hours.`);
+  },
+  async remove(u) {
+    const keep = await askRemove(u.username);
+    if (keep === null) return;
+    const d = await json(`/api/users/${u.id}?keep=${keep ? 1 : 0}`, { method: 'DELETE' });
+    toast(d.ok ? `${u.username} was removed.` : (d.error || 'Couldn’t remove that person.'), !!d.ok);
+  },
+};
+
+function askRemove(name) {
+  return new Promise((resolve) => {
+    const box = document.createElement('dialog');
+    box.className = 'ask';
+    box.setAttribute('aria-labelledby', 'remove-title');
+    box.innerHTML = `<form method="dialog" class="p-6 space-y-4">
+      <div><h2 id="remove-title" class="text-[19px] font-semibold break-words">Remove ${escapeHtml(name)}?</h2>
+      <p class="mt-1.5 text-[15px] text-ink-2">This deletes their account, history, and saved logins from this server. If they want their history, ask them to download it from Your History first.</p></div>
+      <label class="flex items-start gap-2.5 text-[15px]"><input type="checkbox" name="keep" checked class="mt-1"><span>Keep a copy of their data in the server's <code>data/removed</code> folder</span></label>
+      <div class="flex justify-end gap-3"><button type="button" data-cancel class="btn-secondary">Cancel</button><button type="submit" class="btn-danger">Remove</button></div></form>`;
+    let answer = null;
+    box.querySelector('[data-cancel]').addEventListener('click', () => box.close());
+    box.querySelector('form').addEventListener('submit', () => { answer = box.querySelector('[name=keep]').checked; });
+    box.addEventListener('close', () => { box.remove(); resolve(answer); });
+    document.body.appendChild(box);
+    box.showModal();
+    box.querySelector('[data-cancel]').focus();
   });
-  const j = await r.json();
-  if (!j.ok) NH.toast(j.error || 'Couldn’t change that role.', false);
-  loadUsers();
 }
 
-async function resetPw(id, name) {
-  const pw = await NH.ask({ title: 'Reset password', text: name, action: 'Save', input: { label: 'New password', type: 'password', minlength: 8, placeholder: 'At least 8 characters', autocomplete: 'new-password' } });
-  if (!pw) return;
-  const r = await fetch('/api/users/' + id + '/password', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ password: pw }),
-  });
-  const j = await r.json();
-  NH.toast(j.ok ? 'Password changed for ' + name : (j.error || 'Couldn’t change the password.'), !!j.ok);
-}
-
-async function removeUser(id, name) {
-  if (!await NH.ask({ title: 'Remove ' + name + '?', text: 'They won’t be able to sign in any more.', action: 'Remove', danger: true })) return;
-  const r = await fetch('/api/users/' + id, { method: 'DELETE' });
-  const j = await r.json();
-  if (!j.ok) NH.toast(j.error || 'Couldn’t remove that person.', false);
+$('users-list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-do]');
+  if (!btn) return;
+  const u = people.find((x) => x.id === Number(btn.closest('[data-person]').dataset.person));
+  btn.disabled = true;
+  try { await ACTIONS[btn.dataset.do](u); } finally { btn.disabled = false; }
   loadUsers();
-}
+});
+
+$('invites-list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-cancel-invite]');
+  if (!btn) return;
+  await json('/api/invites/' + btn.dataset.cancelInvite, { method: 'DELETE' });
+  $('link-box').classList.add('hidden');
+  loadUsers();
+});
+
+$('shared-list').addEventListener('change', async (e) => {
+  const input = e.target.closest('[data-shared]');
+  if (!input) return;
+  const d = await json(`/api/users/${input.dataset.id}/shared`, { method: 'POST', body: { server: input.dataset.shared, name: input.value.trim() } });
+  toast(d.ok ? 'Saved.' : (d.error || 'Couldn’t save that.'), !!d.ok);
+  if (d.ok) input.dataset.saved = input.value.trim(); else input.value = input.dataset.saved;
+});
+
+$('player-limit').addEventListener('change', async (e) => {
+  const d = await json('/api/players', { method: 'POST', body: { limit: Number(e.target.value) } });
+  toast(d.ok ? 'Saved.' : (d.error || 'Couldn’t save that.'), !!d.ok);
+});
+
+loadUsers();
+
 </script>
 
       </div>

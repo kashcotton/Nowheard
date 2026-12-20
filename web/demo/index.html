@@ -336,7 +336,7 @@ function renderStatus(d) {
   lastStatus = d;
   const states = {
     syncing: ['Mirroring', 'bg-green'], idle: ['Ready', 'bg-green'], sleeping: ['Ready', 'bg-green'],
-    paused: ['Paused', 'bg-orange'], starting: ['Starting', 'bg-orange'], error: ['Error', 'bg-red'],
+    waiting: ['Waiting', 'bg-orange'], paused: ['Paused', 'bg-orange'], starting: ['Starting', 'bg-orange'], error: ['Error', 'bg-red'],
   };
   const st = states[d.state];
   $('status-chip').classList.toggle('hidden', !st || !(lastSummary && lastSummary.spotify_enabled));
@@ -357,7 +357,7 @@ function renderStatus(d) {
     $('mirror-detail').textContent = d.error || '';
     $('mirror-timer').textContent = '';
   } else {
-    $('mirror-title').textContent = d.state === 'sleeping' ? 'Sleeping to save memory' : d.state === 'paused' ? 'Paused' : 'Ready';
+    $('mirror-title').textContent = d.state === 'sleeping' ? 'Sleeping to save memory' : d.state === 'paused' ? 'Paused' : d.state === 'waiting' ? 'Waiting for its turn' : 'Ready';
     $('mirror-detail').textContent = d.detail || 'Waiting for the next song.';
     $('mirror-timer').textContent = '';
   }
