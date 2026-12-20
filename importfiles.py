@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, NamedTuple, Optional
 from zoneinfo import ZoneInfo
 
+import hosted
 import songkeys
 
 PLAY, SHORT, OTHER, BAD = "play", "short", "other", "bad"
@@ -443,7 +444,7 @@ def _members(paths: list[Path]) -> Iterator[tuple[bool, Callable[[], Any]]]:
             continue
         with zipfile.ZipFile(path) as archive:
             entries = archive.infolist()
-            if len(entries) > MAX_MEMBERS or sum(e.file_size for e in entries) > MAX_UNPACKED:
+            if len(entries) > MAX_MEMBERS or sum(e.file_size for e in entries) > (MAX_UNPACKED // 4 if hosted.on() else MAX_UNPACKED):
                 raise ImportFileError("This zip file is too large to open safely.")
             wanted = [
                 e for e in entries

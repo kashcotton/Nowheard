@@ -92,7 +92,7 @@
       </div>
     </section>
 
-    <section class="panel p-6 space-y-4">
+    <section class="self-only panel p-6 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-[15px] font-semibold">Spotify</h2>
         <select name="spotify_mode" class="field !w-auto text-xs py-1.5">
@@ -204,7 +204,7 @@
 
     <section class="panel p-6 space-y-4">
       <h2 class="text-[15px] font-semibold">Playback, Filters &amp; Alerts</h2>
-      <div>
+      <div class="self-only">
         <label for="field-playback-length" class="block text-xs font-medium text-ink-2 mb-1.5">How long Spotify plays each song</label>
         <select id="field-playback-length" name="playback_length" class="field">
           <option value="full" {% if config.playback_length != 'fast' %}selected{% endif %}>The whole song (best for Instagram, Tunesimo, and Blends)</option>
@@ -212,15 +212,15 @@
         </select>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div>
+        <div class="self-only">
           <label for="field-min-stream-seconds" class="block text-xs font-medium text-ink-2 mb-1.5">Shortest play, in seconds (30–180)</label>
           <input id="field-min-stream-seconds" type="number" name="min_stream_seconds" value="{{ config.min_stream_seconds or 42 }}" min="30" max="180" class="field tabular">
         </div>
         <div>
-          <label for="field-poll-interval" class="block text-xs font-medium text-ink-2 mb-1.5">Check for new plays every (5–300 seconds)</label>
-          <input id="field-poll-interval" type="number" name="poll_interval" value="{{ config.poll_interval or 15 }}" min="5" max="300" class="field tabular">
+          <label for="field-poll-interval" class="block text-xs font-medium text-ink-2 mb-1.5">Check for new plays every ({{ 15 if hosted else 5 }}–300 seconds)</label>
+          <input id="field-poll-interval" type="number" name="poll_interval" value="{{ [15, (config.poll_interval or 15) | int] | max if hosted else (config.poll_interval or 15) }}" min="{{ 15 if hosted else 5 }}" max="300" class="field tabular">
         </div>
-        <div>
+        <div class="self-only">
           <label for="field-idle-sleep-minutes" class="block text-xs font-medium text-ink-2 mb-1.5">Close Spotify when idle for (minutes, 0 = never)</label>
           <input id="field-idle-sleep-minutes" type="number" name="idle_sleep_minutes" value="{{ config.idle_sleep_minutes or 20 }}" min="0" max="1440" class="field tabular">
         </div>
@@ -261,14 +261,15 @@
     </section>
 
     <section class="panel p-6 space-y-4">
-      <h2 class="text-[15px] font-semibold">Backup &amp; Restore</h2>
-      <p class="text-xs text-ink-2">A backup has your own history, settings, and library. It never includes anyone else on this server. Add a password if you want to move your saved logins to another server. Without one, you'll sign in to your services again there.</p>
-      <label class="block text-xs text-ink-2">Backup password (optional, 8 characters or more)
+      <h2 class="text-[15px] font-semibold">{{ 'Backup' if hosted else 'Backup & Restore' }}</h2>
+      {% if hosted %}<p class="text-xs text-ink-2">A backup has your history, settings, and library. Your saved logins aren't in it. You can restore it on your own Nowheard server.</p>{% endif %}
+      <p class="self-only text-xs text-ink-2">A backup has your own history, settings, and library. It never includes anyone else on this server. Add a password if you want to move your saved logins to another server. Without one, you'll sign in to your services again there.</p>
+      <label class="self-only block text-xs text-ink-2">Backup password (optional, 8 characters or more)
         <input type="password" id="backup-password" class="field mt-1 !block max-w-sm" autocomplete="new-password">
       </label>
       <div class="flex flex-wrap items-center gap-3">
         <button type="button" id="backup-btn" class="btn-secondary">Download Backup</button>
-        <label class="btn-secondary cursor-pointer">
+        <label class="self-only btn-secondary cursor-pointer">
           <span>Restore Backup</span>
           <input type="file" id="restore-file" accept=".db" class="sr-only">
         </label>
@@ -348,7 +349,7 @@ form.addEventListener('submit', async e => {
     });
     if (r.status === 401) { location.href = '/login'; return; }
     const j = await r.json();
-    msg.textContent = j.ok ? 'Settings saved.' : 'Couldn’t save your settings. Try again.';
+    msg.textContent = j.ok ? 'Settings saved.' : (j.error || 'Couldn’t save your settings. Try again.');
     msg.className = 'text-[13px] font-medium ' + (j.ok ? 'text-green' : 'text-red');
   } catch {
     msg.textContent = 'Couldn’t reach the server. Try again.';

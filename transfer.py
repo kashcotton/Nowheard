@@ -10,6 +10,7 @@ from typing import Any, Callable, Iterator, Optional
 
 import requests
 
+import hosted
 import matching
 import services
 import sources
@@ -61,7 +62,7 @@ def available() -> dict[str, services.Service]:
     with _lock_services:
         if not _services:
             _services.update(_make())
-        return dict(_services)
+        return {k: s for k, s in _services.items() if not (hosted.on() and k in hosted.NOT_OFFERED)}
 
 
 def service(key: str) -> services.Service:

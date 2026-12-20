@@ -13,6 +13,7 @@ from typing import Any, Optional
 import importer
 import people
 import transfer
+import hosted
 import security
 import songkeys
 import storage
@@ -20,6 +21,7 @@ import storage
 log = logging.getLogger("nowheard.backups")
 
 KEY_ROW = "backup_key"
+HERE_ROW = "backup_key_here"
 MIN_PASSWORD = 8
 SERVICES = (
     ("apple_", "Apple Music"),
@@ -55,17 +57,39 @@ def create(password: str = "") -> bytes:
         conn = sqlite3.connect(str(target))
         try:
             conn.execute("PRAGMA journal_mode=DELETE")
-            conn.execute("DELETE FROM config WHERE key = ?", (KEY_ROW,))
+            conn.execute("DELETE FROM config WHERE key IN (?, ?)", (KEY_ROW, HERE_ROW))
             _leave_others_out(conn)
+            conn.execute("PRAGMA secure_delete=ON")
+            key = secrets.token_bytes(32) if password else b""
+            _reseal(conn, key)
             if password:
-                wrapped = security.wrap_key(security.get_master_key(storage.DB_PATH.parent), password)
-                conn.execute("INSERT INTO config (key, value) VALUES (?, ?)", (KEY_ROW, wrapped))
+                here = security.encrypt_value(f"{people.current()}:{key.hex()}", storage.DB_PATH.parent)
+                conn.executemany("INSERT INTO config (key, value) VALUES (?, ?)", [(KEY_ROW, security.wrap_key(key, password)), (HERE_ROW, here)])
             conn.commit()
+            conn.execute("VACUUM")
         finally:
             conn.close()
         return target.read_bytes()
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def _reseal(conn: sqlite3.Connection, key: bytes) -> None:
+    if not key:
+        if hosted.on():
+            conn.executemany("DELETE FROM config WHERE key = ?", [(k,) for k in security.SENSITIVE_KEYS])
+            conn.execute("UPDATE imports SET params = '{}'") if _has_table(conn, "imports") else None
+        return
+    folder = storage.DB_PATH.parent
+    for name, value in conn.execute("SELECT key, value FROM config").fetchall():
+        if str(value).startswith(security.ENC_PREFIX):
+            conn.execute("UPDATE config SET value = ? WHERE key = ?", (security.seal_value(security.decrypt_value(value, folder), key), name))
+    if _has_table(conn, "imports"):
+        for row, raw in conn.execute("SELECT id, params FROM imports").fetchall():
+            params = json.loads(raw or "{}")
+            if params.get("secret"):
+                params["secret"] = security.seal_value(security.decrypt_value(params["secret"], folder), key)
+                conn.execute("UPDATE imports SET params = ? WHERE id = ?", (json.dumps(params), row))
 
 
 def restore(upload: Any, password: str = "", skip_logins: bool = False) -> list[str]:
@@ -91,7 +115,7 @@ def restore(upload: Any, password: str = "", skip_logins: bool = False) -> list[
         shutil.rmtree(folder, ignore_errors=True)
 
 
-ACCOUNT_TABLES = ("users", "invites")
+ACCOUNT_TABLES = ("users", "invites", "email_links")
 ACCOUNT_KEYS = ("plex_people", "jellyfin_people")
 
 
@@ -101,8 +125,9 @@ def _has_table(conn: sqlite3.Connection, name: str) -> bool:
 
 def _leave_others_out(conn: sqlite3.Connection) -> None:
     conn.executemany("DELETE FROM config WHERE key = ?", [(key,) for key in ACCOUNT_KEYS])
-    if _has_table(conn, "invites"):
-        conn.execute("DELETE FROM invites")
+    for table in ("invites", "email_links"):
+        if _has_table(conn, table):
+            conn.execute(f"DELETE FROM {table}")
     if not people.is_main():
         conn.execute("DELETE FROM users")
     elif "space" in {r[1] for r in conn.execute("PRAGMA table_info(users)")}:
@@ -188,6 +213,11 @@ def _prepare(stage: Path, password: str, skip_logins: bool) -> list[str]:
 def _move_secrets(conn: sqlite3.Connection, password: str, skip_logins: bool) -> list[str]:
     here = storage.DB_PATH.parent
     keys = [security.get_master_key(here)]
+    saved = conn.execute("SELECT value FROM config WHERE key = ?", (HERE_ROW,)).fetchone()
+    conn.execute("DELETE FROM config WHERE key = ?", (HERE_ROW,))
+    owner, _, known = (security.open_value(saved["value"], keys[0]) or "" if saved else "").partition(":")
+    if known and owner == people.current() and not skip_logins:
+        keys.append(bytes.fromhex(known))
     wrapped = conn.execute("SELECT value FROM config WHERE key = ?", (KEY_ROW,)).fetchone()
     if wrapped and password and not skip_logins:
         other = security.unwrap_key(wrapped["value"], password)

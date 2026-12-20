@@ -147,7 +147,7 @@
         </div>
       </div>
 
-      <div>
+      <div class="self-only">
         <p class="group-header">Spotify Blends and status</p>
         <div class="list">
           <div class="row">
@@ -210,11 +210,17 @@ const SOURCES = [
   { id: 'browser', name: 'Web Browser', desc: 'SoundCloud, TIDAL, Deezer…', color: '#30B0C7', letter: 'W' },
   { id: 'lastfm', name: 'Last.fm', desc: 'Needs Last.fm Pro. ListenBrainz is free.', color: '#D51007', letter: 'fm' },
   { id: 'listenbrainz', name: 'ListenBrainz', desc: 'Copy what you already send there. Free.', color: '#353070', letter: 'LB' },
-];
+].filter((s) => !(false && s.id === 'ytmusic'));
 let state = null;
+const PUBLIC_NOTE = '';
 let picked = new Set(JSON.parse(localStorage.getItem('nh_setup_sources') || '[]'));
 
-const save = (body) => json('/api/setup/save', { method: 'POST', body });
+const save = async (body) => {
+  const d = await json('/api/setup/save', { method: 'POST', body });
+  if (d && d.ok === false) throw Object.assign(new Error(d.error), { said: true });
+  return d;
+};
+window.addEventListener('unhandledrejection', (e) => { if (e.reason && e.reason.said) toast(e.reason.message, false); });
 
 function badgeIcon(s) {
   if (s.id === 'apple_music') {
@@ -278,16 +284,16 @@ function connectCard(s) {
   } else if (state.shared && state.shared[s.id] && state.shared[s.id].ready && state.shared[s.id].account) {
     body = `<div class="row text-[14px] text-ink-2"><span>You're using this server's ${esc(s.name)} as <b class="text-ink">${esc(state.shared[s.id].account)}</b>. There's nothing to set up.</span></div>`;
   } else if (s.id === 'plex') {
-    body = sharedHint('plex') + field('plex_url', 'Server', { value: v.plex_url, placeholder: 'http://192.168.1.10:32400' })
+    body = PUBLIC_NOTE + sharedHint('plex') + field('plex_url', 'Server', { value: v.plex_url, placeholder: 'http://192.168.1.10:32400' })
       + field('plex_token', 'Token', { type: 'password', placeholder: ok ? 'Saved' : 'X-Plex-Token', mono: true })
       + `<div class="row text-[13px] text-ink-2"><span>Find your token: <a class="text-accent" href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Plex help article</a>.</span></div>`
       + testBtn('plex');
   } else if (s.id === 'jellyfin') {
-    body = sharedHint('jellyfin') + field('jellyfin_url', 'Server', { value: v.jellyfin_url, placeholder: 'http://192.168.1.10:8096' })
+    body = PUBLIC_NOTE + sharedHint('jellyfin') + field('jellyfin_url', 'Server', { value: v.jellyfin_url, placeholder: 'http://192.168.1.10:8096' })
       + field('jellyfin_api_key', 'API Key', { type: 'password', placeholder: ok ? 'Saved' : 'Dashboard → API Keys', mono: true })
       + testBtn('jellyfin');
   } else if (s.id === 'subsonic') {
-    body = field('subsonic_url', 'Server', { value: v.subsonic_url, placeholder: 'https://music.example.com' })
+    body = PUBLIC_NOTE + field('subsonic_url', 'Server', { value: v.subsonic_url, placeholder: 'https://music.example.com' })
       + field('subsonic_user', 'Username', { value: v.subsonic_user })
       + field('subsonic_password', 'Password', { type: 'password', placeholder: ok ? 'Saved' : '' })
       + testBtn('subsonic');
@@ -409,7 +415,7 @@ async function testSource(svc, btn) {
     const st = $('st-' + ({ 'lastfm-src': 'lastfm', 'lb-src': 'listenbrainz' }[svc] || svc));
     if (st) { st.textContent = ok ? 'Connected' : ''; st.className = 'text-[13px] font-medium text-green'; }
   } catch (e) {
-    setMsg(msgId, 'Couldn’t reach the server.', false);
+    setMsg(msgId, e.said ? e.message : 'Couldn’t reach the server.', false);
   } finally {
     btn.disabled = false;
   }

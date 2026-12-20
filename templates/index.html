@@ -340,7 +340,8 @@ $('pause-btn').addEventListener('click', async () => {
 $('skip-btn').addEventListener('click', async () => { await fetch('/api/control/skip', { method: 'POST' }); refreshMirror(); });
 
 async function refreshMirror() {
-  try {
+{% if hosted %}  return;
+{% endif %}  try {
     const [st, q, h] = await Promise.all([json('/api/status'), json('/api/queue'), json('/api/history')]);
     renderStatus(st);
     renderQueue(q.items || []);

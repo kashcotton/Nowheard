@@ -41,6 +41,39 @@
     </form>
   </section>
 
+  {% if hosted %}
+  <section class="panel p-6 space-y-4">
+    <div>
+      <h2 class="text-[15px] font-semibold">Email</h2>
+      <p class="text-[13px] text-ink-2 mt-0.5 break-words">{% if current_user.email %}Your account uses <strong class="text-ink">{{ current_user.email }}</strong>.{% else %}Add an email so you can reset your password if you forget it.{% endif %}</p>
+    </div>
+    <form id="email-form" class="space-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label for="field-email" class="block text-xs font-medium text-ink-2 mb-1.5">New email</label>
+          <input id="field-email" type="email" name="email" required maxlength="254" autocomplete="email" class="field">
+        </div>
+        <div>
+          <label for="field-email-password" class="block text-xs font-medium text-ink-2 mb-1.5">Current password</label>
+          <input id="field-email-password" type="password" name="password" required autocomplete="current-password" class="field">
+        </div>
+      </div>
+      <div class="flex items-center gap-4"><button type="submit" class="btn-secondary">Send Confirmation</button><span id="email-msg" class="text-xs font-medium" role="status"></span></div>
+    </form>
+  </section>
+
+  <section class="panel p-6 space-y-4">
+    <div>
+      <h2 class="text-[15px] font-semibold">Your Data</h2>
+      <p class="text-[13px] text-ink-2 mt-0.5">Download your scrobbles, loved songs, and settings in one file. Your saved logins aren't in it. You can move to your own Nowheard server with it any time.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3">
+      <a href="/api/account/export" class="btn-secondary" download>Download Everything</a>
+      {% if current_user.space %}<button type="button" id="delete-me" class="btn-secondary !text-red">Delete Account</button>{% endif %}
+    </div>
+  </section>
+  {% endif %}
+
   {% if current_user and current_user.role == 'admin' %}
   <section class="panel p-6 space-y-5">
     <div class="flex flex-wrap items-start justify-between gap-3">
@@ -50,6 +83,12 @@
       </div>
       <button type="button" id="invite-btn" class="btn-accent">Invite Someone</button>
     </div>
+    {% if hosted %}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <label for="signups" class="flex-1 min-w-[220px] text-[13px] text-ink-2">Who can create an account. <span id="signups-note"></span></label>
+      <select id="signups" class="field !w-auto"><option value="closed">Nobody</option><option value="invite">People with an invite</option><option value="open">Anyone</option></select>
+    </div>
+    {% endif %}
     <div id="link-box" class="hidden rounded-xl bg-fill p-4 space-y-2.5" role="status">
       <p id="link-text" class="text-[13px] text-ink-2"></p>
       <div class="flex items-center gap-2">
@@ -121,6 +160,42 @@ $('profile-form').addEventListener('submit', async e => {
   }
 });
 
+{% if hosted %}
+$('email-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('email-msg');
+  const d = await NH.json('/api/account/email', { method: 'POST', body: { email: $('field-email').value, password: $('field-email-password').value } }).catch(() => ({}));
+  msg.textContent = d.ok ? 'Check that inbox for a link to confirm it.' : (d.error || 'Something went wrong. Try again.');
+  msg.className = 'text-xs font-medium ' + (d.ok ? 'text-green' : 'text-red');
+  if (d.ok) $('email-form').reset();
+});
+
+if ($('delete-me')) $('delete-me').addEventListener('click', () => {
+  const box = document.createElement('dialog');
+  box.className = 'ask';
+  box.setAttribute('aria-labelledby', 'delete-title');
+  box.innerHTML = `<form class="p-6 space-y-4">
+    <div><h2 id="delete-title" class="text-[19px] font-semibold">Delete Your Account?</h2>
+    <p class="mt-1.5 text-[15px] text-ink-2">Your scrobbles, loved songs, and saved logins are deleted from this server right away. This can't be undone.</p></div>
+    <label class="block text-xs text-ink-2">Password<input type="password" name="password" required autocomplete="current-password" class="field mt-1 !block"></label>
+    <p data-msg class="text-[13px] font-medium text-red" role="alert"></p>
+    <div class="flex justify-end gap-3"><button type="button" data-cancel class="btn-secondary">Cancel</button><button type="submit" class="btn-danger">Delete Account</button></div></form>`;
+  box.querySelector('[data-cancel]').addEventListener('click', () => box.close());
+  box.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const go = box.querySelector('[type=submit]');
+    go.disabled = true;
+    const d = await NH.json('/api/account/delete', { method: 'POST', body: { password: box.querySelector('[name=password]').value } }).catch(() => ({}));
+    if (d.ok) { location.href = '/login'; return; }
+    go.disabled = false;
+    box.querySelector('[data-msg]').textContent = d.error || 'Something went wrong. Try again.';
+  });
+  box.addEventListener('close', () => box.remove());
+  document.body.appendChild(box);
+  box.showModal();
+});
+{% endif %}
+
 {% if current_user and current_user.role == 'admin' %}
 const { json, toast, ask } = NH;
 const SERVERS = { plex: 'Plex', jellyfin: 'Jellyfin' };
@@ -136,6 +211,7 @@ async function loadUsers() {
         <span class="text-[15px] font-semibold truncate">${escapeHtml(u.username)}</span>
         ${u.role === 'admin' ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent">Admin</span>' : ''}
         ${u.you ? '<span class="text-[13px] text-ink-2">You</span>' : ''}
+        ${data.signups && u.email ? `<span class="text-[13px] text-ink-2 truncate">${escapeHtml(u.email)}</span>` : ''}
       </div>
       ${u.you ? '' : `<div class="flex flex-wrap items-center gap-2">
         ${u.main ? '' : `<button type="button" data-do="role" class="btn-secondary !py-1 !px-3 !text-xs">${u.role === 'admin' ? 'Remove Admin' : 'Make Admin'}</button>`}
@@ -152,13 +228,17 @@ async function loadUsers() {
     </div>`).join('');
   const others = people.filter((u) => !u.main);
   const servers = data.servers || [];
-  $('shared').classList.toggle('hidden', !others.length || !servers.length);
+  $('shared').classList.toggle('hidden', !!data.signups || !others.length || !servers.length);
   $('shared-list').innerHTML = others.map((u) => `
     <div class="py-3.5 flex flex-wrap items-center gap-3">
       <span class="w-32 text-[15px] font-medium truncate">${escapeHtml(u.username)}</span>
       ${servers.map((k) => `<input type="text" data-shared="${k}" data-id="${u.id}" value="${escapeHtml(u.shared[k])}" data-saved="${escapeHtml(u.shared[k])}" maxlength="100" autocapitalize="none" autocomplete="off" spellcheck="false" aria-label="${SERVERS[k]} account for ${escapeHtml(u.username)}" placeholder="${SERVERS[k]} account name" class="field !w-auto flex-1 min-w-[160px]">`).join('')}
     </div>`).join('');
-  $('players').classList.toggle('hidden', !others.length);
+  $('players').classList.toggle('hidden', !!data.signups || !others.length);
+  if (data.signups) {
+    $('signups').value = data.signups.mode;
+    $('signups-note').textContent = data.signups.email ? `${people.length} of ${data.signups.most} accounts used.` : 'Email isn’t set up on this server, so new accounts are off.';
+  }
   const p = data.players;
   $('player-limit').innerHTML = Array.from({ length: p.most }, (_, i) => `<option value="${i + 1}" ${i + 1 === p.limit ? 'selected' : ''}>${i + 1}${i + 1 === p.suggested ? ' (suggested)' : ''}</option>`).join('');
 }
@@ -193,6 +273,7 @@ const ACTIONS = {
   async reset(u) {
     const d = await json(`/api/users/${u.id}/reset`, { method: 'POST' });
     if (!d.ok) return toast(d.error || 'Couldn’t make a link.', false);
+    if (d.sent) return toast(`Sent ${u.username} a link to choose a new password.`);
     showLink(d, `Send this link to ${u.username} so they can choose a new password. It works once, for 24 hours.`);
   },
   async remove(u) {
@@ -211,7 +292,7 @@ function askRemove(name) {
     box.innerHTML = `<form method="dialog" class="p-6 space-y-4">
       <div><h2 id="remove-title" class="text-[19px] font-semibold break-words">Remove ${escapeHtml(name)}?</h2>
       <p class="mt-1.5 text-[15px] text-ink-2">This deletes their account, history, and saved logins from this server. If they want their history, ask them to download it from Your History first.</p></div>
-      <label class="flex items-start gap-2.5 text-[15px]"><input type="checkbox" name="keep" checked class="mt-1"><span>Keep a copy of their data in the server's <code>data/removed</code> folder</span></label>
+      <label class="self-only flex items-start gap-2.5 text-[15px]"><input type="checkbox" name="keep" {% if not hosted %}checked{% endif %} class="mt-1"><span>Keep a copy of their data in the server's <code>data/removed</code> folder</span></label>
       <div class="flex justify-end gap-3"><button type="button" data-cancel class="btn-secondary">Cancel</button><button type="submit" class="btn-danger">Remove</button></div></form>`;
     let answer = null;
     box.querySelector('[data-cancel]').addEventListener('click', () => box.close());
@@ -252,6 +333,13 @@ $('player-limit').addEventListener('change', async (e) => {
   const d = await json('/api/players', { method: 'POST', body: { limit: Number(e.target.value) } });
   toast(d.ok ? 'Saved.' : (d.error || 'Couldn’t save that.'), !!d.ok);
 });
+
+{% if hosted %}
+$('signups').addEventListener('change', async (e) => {
+  const d = await json('/api/hosted/signups', { method: 'POST', body: { mode: e.target.value } });
+  toast(d.ok ? 'Saved.' : (d.error || 'Couldn’t save that.'), !!d.ok);
+});
+{% endif %}
 
 loadUsers();
 {% endif %}

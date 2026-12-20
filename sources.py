@@ -2130,10 +2130,10 @@ def send_expiry_alert(webhook_url: str, service: str, message: str) -> None:
     if not url:
         return
     now = time.monotonic()
-    last = _ALERT_COOLDOWN.get(service, 0.0)
+    last = _ALERT_COOLDOWN.get((people.current(), service), float("-inf"))
     if (now - last) < 12 * 3600:
         return
-    _ALERT_COOLDOWN[service] = now
+    _ALERT_COOLDOWN[(people.current(), service)] = now
     text = f"Nowheard: {service} token needs attention — {message}"
     try:
         if "discord.com/api/webhooks" in url:

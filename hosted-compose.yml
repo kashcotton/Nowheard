@@ -1,0 +1,39 @@
+services:
+  nowheard:
+    build: .
+    restart: unless-stopped
+    mem_limit: ${NOWHEARD_MEMORY:-3g}
+    expose:
+      - "5000"
+    volumes:
+      - nowheard_hosted_data:/app/data
+    environment:
+      - SERVICE_FQDN_NOWHEARD_5000
+      - DASHBOARD_USERNAME=${DASHBOARD_USERNAME:-owner}
+      - DASHBOARD_PASSWORD=${SERVICE_PASSWORD_ADMIN:?}
+      - FLASK_SECRET_KEY=${SERVICE_BASE64_64_FLASK:?}
+      - NOWHEARD_ENCRYPTION_KEY=${NOWHEARD_ENCRYPTION_KEY:?}
+      - NOWHEARD_HOSTED=1
+      - NOWHEARD_PUBLIC_URL=${NOWHEARD_PUBLIC_URL:?}
+      - NOWHEARD_OWN_ADDRESSES=${NOWHEARD_OWN_ADDRESSES:-}
+      - NOWHEARD_PROXIES=${NOWHEARD_PROXIES:-1}
+      - NOWHEARD_SMTP_HOST=${NOWHEARD_SMTP_HOST:-}
+      - NOWHEARD_SMTP_PORT=${NOWHEARD_SMTP_PORT:-587}
+      - NOWHEARD_SMTP_USER=${NOWHEARD_SMTP_USER:-}
+      - NOWHEARD_SMTP_PASSWORD=${NOWHEARD_SMTP_PASSWORD:-}
+      - NOWHEARD_SMTP_FROM=${NOWHEARD_SMTP_FROM:-}
+      - NOWHEARD_MAX_PEOPLE=${NOWHEARD_MAX_PEOPLE:-100}
+      - NOWHEARD_MAX_PERSON_MB=${NOWHEARD_MAX_PERSON_MB:-250}
+      - NOWHEARD_MAX_UPLOAD_MB=${NOWHEARD_MAX_UPLOAD_MB:-100}
+      - NOWHEARD_TERMS_URL=${NOWHEARD_TERMS_URL:-}
+      - NOWHEARD_PRIVACY_URL=${NOWHEARD_PRIVACY_URL:-}
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  nowheard_hosted_data:

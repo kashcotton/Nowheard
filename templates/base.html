@@ -20,6 +20,7 @@
 {%- endmacro -%}
 {%- set nav_primary = [('dashboard', '/', 'Listen Now', 'listen'), ('scrobbles', '/scrobbles', 'Scrobbles', 'scrobbles'), ('replay', '/replay', 'Replay', 'replay'), ('insights', '/insights', 'Insights', 'insights')] -%}
 {%- set nav_library = [('library', '/library', 'Library', 'library'), ('charts', '/charts', 'Charts', 'charts'), ('blends', '/blends', 'Playlists & Blends', 'playlists'), ('transfer', '/transfer', 'Transfer', 'transfer')] -%}
+{%- if hosted -%}{%- set nav_library = nav_library | rejectattr(0, "equalto", "blends") | list -%}{%- endif -%}
 {%- set nav_manage = [('pipeline', '/pipeline', 'Connections', 'connections'), ('setup', '/setup', 'Setup Guide', 'setup'), ('settings', '/settings', 'Settings', 'settings'), ('logs', '/logs', 'Logs', 'logs'), ('account', '/account', 'Account', 'account')] -%}
 <!DOCTYPE html>
 <html lang="en">
@@ -42,7 +43,7 @@
   <script src="{{ url_for('static', filename='app.js') }}"></script>
   {% block head %}{% endblock %}
 </head>
-<body class="min-h-screen">
+<body class="{% if hosted %}hosted {% endif %}min-h-screen">
   <a href="#main-content" class="skip-link">Skip to main content</a>
   {% if session.get('authed') %}
   <div class="md:flex min-h-screen">

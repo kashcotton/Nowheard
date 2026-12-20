@@ -321,6 +321,8 @@
     filter: none;
   }
 
+  .hosted .self-only { display: none !important; }
+
   .heart {
     @apply inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-full text-ink-3 transition-colors;
   }

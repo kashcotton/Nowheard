@@ -88,7 +88,10 @@ def encrypt_value(plaintext: str, data_dir: Path) -> str:
         return ""
     if plaintext.startswith(ENC_PREFIX):
         return plaintext
-    key = get_master_key(data_dir)
+    return seal_value(plaintext, get_master_key(data_dir))
+
+
+def seal_value(plaintext: str, key: bytes) -> str:
     nonce = secrets.token_bytes(12)
     ct = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), None)
     return ENC_PREFIX + base64.urlsafe_b64encode(nonce + ct).decode("ascii")
@@ -139,6 +142,13 @@ def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
     return "scrypt$16384$8$1$" + base64.b64encode(salt).decode("ascii") + "$" + base64.b64encode(dk).decode("ascii")
+
+
+_NOBODYS = hash_password(secrets.token_hex(16))
+
+
+def waste_time(password: str) -> None:
+    verify_password(password or "-", _NOBODYS)
 
 
 def verify_password(password: str, stored_hash: str) -> bool:

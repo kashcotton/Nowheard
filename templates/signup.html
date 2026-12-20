@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% set titles = {'form': 'Create Account', 'confirm': 'Confirm Your Email', 'email': 'Confirm Your Email', 'forgot': 'Forgot Password', 'sent': 'Check Your Email', 'reset-sent': 'Check Your Email', 'email-done': 'Email Changed', 'invite': 'Invite Only', 'full': 'Nowheard Is Full', 'closed': 'Sign-Ups Are Closed'} %}
+{% block title %}{{ titles[state] }} — {{ app_name }}{% endblock %}
+
+{% block bare %}
+<div class="min-h-screen flex items-center justify-center px-5 py-12">
+  <div class="w-full max-w-[380px]">
+    <div class="flex flex-col items-center text-center mb-8">
+      <img src="{{ url_for('static', filename='logo.svg') }}" alt="" aria-hidden="true" class="w-16 h-16 object-contain mb-5">
+      <h1 class="large-title">{{ titles[state] }}</h1>
+      <p class="subhead mt-2 break-words">
+        {%- if state == 'form' %}Every song you play, saved in one place.
+        {%- elif state == 'confirm' %}Finish creating your account for <strong class="text-ink">{{ email }}</strong>.
+        {%- elif state == 'email' %}Use <strong class="text-ink">{{ email }}</strong> for your account from now on.
+        {%- elif state == 'forgot' %}Enter the email you signed up with and we'll send you a link.
+        {%- elif state == 'sent' %}We sent a link to <strong class="text-ink">{{ email }}</strong>. Open it to finish. It can take a few minutes, and might be in your spam folder.
+        {%- elif state == 'reset-sent' %}If <strong class="text-ink">{{ email }}</strong> has an account, a link is on its way. It works for one hour.
+        {%- elif state == 'email-done' %}Your account now uses <strong class="text-ink">{{ email }}</strong>.
+        {%- elif state == 'invite' %}You need an invite to create an account right now. If you have one, open its link.
+        {%- elif state == 'full' %}There's no room for new accounts right now. Check back later.
+        {%- else %}New accounts can't be created right now. Check back later.{% endif %}</p>
+    </div>
+
+    {% if error %}
+    <div class="mb-4 px-4 py-3 rounded-[12px] bg-red/10 text-red text-[14px] font-medium" role="alert">{{ error }}</div>
+    {% endif %}
+
+    {% if state == 'form' %}
+    <form method="POST" class="space-y-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="list">
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Username</span>
+          <input type="text" name="username" value="{{ username or '' }}" required minlength="2" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="Choose a username">
+        </label>
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Email</span>
+          <input type="email" name="email" value="{{ email or '' }}" required maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="you@example.com">
+        </label>
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Password</span>
+          <input type="password" name="password" required minlength="8" autocomplete="new-password" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="At least 8 characters">
+        </label>
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Confirm</span>
+          <input type="password" name="confirm" required minlength="8" autocomplete="new-password" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="Repeat password">
+        </label>
+      </div>
+      {% if terms_link and privacy_link %}
+      <p class="group-footer text-center">By creating an account, you agree to the <a class="text-accent" href="{{ terms_link }}" target="_blank" rel="noopener">Terms</a> and <a class="text-accent" href="{{ privacy_link }}" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+      {% endif %}
+      <button type="submit" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">Create Account</button>
+    </form>
+    {% elif state == 'confirm' %}
+    <form method="POST" class="space-y-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if pick %}
+      <div class="list">
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Username</span>
+          <input type="text" name="username" value="{{ username or '' }}" required minlength="2" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="Choose a username">
+        </label>
+      </div>
+      {% endif %}
+      <button type="submit" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">Create Account</button>
+    </form>
+    {% elif state == 'email' %}
+    <form method="POST" class="space-y-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">Use This Email</button>
+    </form>
+    {% elif state == 'forgot' %}
+    <form method="POST" class="space-y-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="list">
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Email</span>
+          <input type="email" name="email" value="{{ email or '' }}" required maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="you@example.com">
+        </label>
+      </div>
+      <button type="submit" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">Send Link</button>
+    </form>
+    {% endif %}
+    {% if state in ('invite', 'full', 'closed') %}
+    <a href="https://nowheard.pages.dev" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">Host It Yourself</a>
+    {% endif %}
+    <p class="text-center mt-5"><a href="{{ '/account' if current_user else '/login' }}" class="btn-plain">{{ 'Back to Account' if current_user else 'Sign In' }}</a></p>
+  </div>
+</div>
+{% endblock %}

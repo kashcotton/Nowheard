@@ -38,10 +38,14 @@ from flask import (
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+import accounts
 import discord_rpc
 import backups
+import hosted
 import importer
 import lastfmapi
+import mailer
+import netguard
 import people
 import services
 import transfer
@@ -110,13 +114,16 @@ logging.getLogger().addHandler(MemoryLogHandler())
 log = logging.getLogger("nowheard")
 
 app = Flask(__name__)
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+_proxies = max(1, int(os.getenv("NOWHEARD_PROXIES", "1") or 1))
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_proxies, x_proto=1, x_host=1, x_prefix=0 if hosted.on() else 1)
 app.secret_key = FLASK_SECRET
 app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SECURE"] = hosted.on() and hosted.address().startswith("https://")
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 app.config["MAX_CONTENT_LENGTH"] = 1024**3
 
+netguard.install()
 _setup_code_lock = threading.Lock()
 _login_limiter = security.LoginRateLimiter(max_attempts=5, window_seconds=900)
 
@@ -209,7 +216,7 @@ def _discord_worker() -> None:
 
 def _kick_discord() -> None:
     global _discord_thread
-    if not people.is_main():
+    if not people.is_main() or hosted.on():
         return
     if _discord_thread is None:
         if storage.get_config("discord_rpc_enabled") != "1":
@@ -242,6 +249,9 @@ def _release_memory() -> None:
 
 
 def _pre_resolve_async(track: str, artist: str, isrc: str = "", duration: int = 0, album: str = "") -> None:
+    if hosted.on():
+        return
+
     def _run() -> None:
         try:
             _spotify_player.pre_resolve_track(track, artist, isrc=isrc, duration=duration, album=album)
@@ -272,10 +282,53 @@ def inject_security_context():
         "csrf_token": _ensure_csrf_token(),
         "current_user": getattr(g, "user", None),
         "app_name": APP_NAME,
+        "hosted": hosted.on(),
+        "terms_link": hosted.link("TERMS"),
+        "privacy_link": hosted.link("PRIVACY"),
     }
 
 
 _TOKEN_INGEST_PATHS = frozenset({"/1/submit-listens", "/apis/listenbrainz/1/submit-listens", *lastfmapi.PATHS})
+
+
+def _too_busy():
+    return _error_page(429, "Slow Down", "That's a lot of requests. Wait a minute and try again.")
+
+
+@app.before_request
+def keep_to_limits():
+    if not hosted.on():
+        return None
+    g.user = None
+    if request.path.startswith("/static/") or request.path == "/health":
+        return None
+    home = urllib.parse.urlsplit(hosted.address())
+    if home.netloc and request.host != home.netloc:
+        return _error_page(421, "Wrong Address", f"Open {home.netloc} instead.")
+    request.max_content_length = hosted.upload_bytes() if request.path in hosted.UPLOAD_PATHS else hosted.JSON_BYTES
+    if not hosted.anything.take(request.remote_addr or "unknown"):
+        return _too_busy()
+    if hosted.closed(request.path):
+        return _error_page(404, "Not Available Here", "This part of Nowheard only works when you host it yourself.")
+    return None
+
+
+def _over_limits():
+    if not hosted.on() or request.method == "GET" or people.whoever() == people.NOBODY:
+        return None
+    path = request.path
+    if re.match(r"/api/(test-|pipeline/test/|discord/test)", path) and not hosted.checks.take(people.current()):
+        return _too_busy()
+    if people.is_main() or request.method == "DELETE" or path.startswith(("/api/account/", "/confirm/", "/login", "/join/", "/forgot")):
+        return None
+    if path in hosted.UPLOAD_PATHS:
+        if not hosted.uploads.take(people.current()):
+            return _too_busy()
+        if storage.files_size() > hosted.upload_bytes():
+            return _error_page(413, "No Room Left", "Finish or remove your other import first.")
+    if storage.person_size() > hosted.person_bytes():
+        return _error_page(413, "No Room Left", "Your account has reached its storage limit. Download your data, then remove what you don't need.")
+    return None
 
 
 @app.before_request
@@ -298,14 +351,14 @@ def load_user_and_check_csrf():
             request.path in ("/api/scrobble", "/api/convert") and request.headers.get("Authorization", "").startswith("Bearer ")
         ):
             return None
-        if request.path == "/login" or request.path.startswith("/join/"):
+        if request.path in ("/login", "/signup", "/forgot") or request.path.startswith(("/join/", "/confirm/")):
             return None
         if g.user is not None:
             expected = session.get("csrf_token", "")
             provided = request.headers.get("X-CSRF-Token", "") or request.form.get("csrf_token", "")
             if not expected or not provided or not hmac.compare_digest(provided, expected):
                 return jsonify({"error": "invalid csrf token"}), 403
-    return None
+    return _over_limits()
 
 
 @app.teardown_request
@@ -320,6 +373,7 @@ def apply_security_headers(resp: Response) -> Response:
         resp.response = people.stream(resp.response)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if request.is_secure or request.headers.get("X-Forwarded-Proto") == "https":
@@ -422,6 +476,14 @@ def upload_too_large(_exc):
     return _error_page(413, "File Too Large", "That file is too large to upload.")
 
 
+@app.errorhandler(sqlite3.OperationalError)
+def database_trouble(exc):
+    if "full" not in str(exc):
+        log.error("Database problem on %s: %s", request.path, exc)
+        return server_error(exc)
+    return _error_page(413, "No Room Left", "Your account has reached its storage limit. Download your data, then remove what you don't need.")
+
+
 @app.errorhandler(500)
 def server_error(_exc):
     return _error_page(500, "Something Went Wrong", "Nowheard hit a problem. Your history is safe. Try again, and check Logs if it keeps happening.")
@@ -467,6 +529,8 @@ def login():
                         _start_session(user)
                         return redirect(url_for("setup_page"))
             return render_template("login.html", error=error, first_run=True, setup_code=setup_code, username=u.strip()), 400
+        if hosted.on() and not hosted.sign_ins.take(f"name:{u.strip().lower()[:100]}"):
+            return render_template("login.html", error="Too many failed attempts. Try again in 15 minutes.", first_run=False, setup_code=""), 429
         user = storage.authenticate_user(u, p)
         if user:
             _login_limiter.clear(client_ip)
@@ -490,7 +554,7 @@ def join_page(code: str):
         _login_limiter.record_failure(ip)
         return _error_page(404, "This Link Has Expired", "It was already used, or it's too old. Ask for a new one.")
     account = storage.get_user_by_id(invite["user_id"]) if invite["user_id"] else None
-    name, error = (account or {}).get("username", ""), None
+    name, email, error = (account or {}).get("username", ""), "", None
     if request.method == "POST":
         password = request.form.get("password", "")
         name = name or request.form.get("username", "").strip()
@@ -498,6 +562,21 @@ def join_page(code: str):
             error = "That page was open too long. Try again."
         elif password != request.form.get("confirm", ""):
             error = "Passwords don't match."
+        elif hosted.on() and not account:
+            email = request.form.get("email", "").strip()
+            if not mailer.ready():
+                error = "This server can't send email yet. Try again later."
+            elif accounts.full():
+                error = "Nowheard is full right now. Try again later."
+            elif not hosted.sign_ups.take(ip):
+                error = "Too many tries. Wait a while and try again."
+            else:
+                try:
+                    accounts.begin_sign_up(name, email, password, request.form.get("confirm", ""), code)
+                except ValueError as exc:
+                    error = str(exc)
+                else:
+                    return render_template("signup.html", state="sent", email=email)
         else:
             try:
                 storage.join(code, name, password)
@@ -506,7 +585,7 @@ def join_page(code: str):
             else:
                 _start_session(storage.authenticate_user(name, password))
                 return redirect(url_for("index"))
-    page = render_template("join.html", error=error, username=name, returning=bool(account))
+    page = render_template("join.html", error=error, username=name, email=email, returning=bool(account))
     resp = Response(page, status=400 if error else 200)
     resp.headers["Referrer-Policy"] = "no-referrer"
     return resp
@@ -665,6 +744,8 @@ def api_status():
 @app.route("/api/stream")
 @login_required
 def api_stream():
+    if hosted.on():
+        return Response(status=204)
     mine = object()
     with _state_cond:
         _open_streams.append(mine)
@@ -831,6 +912,8 @@ def api_account_profile():
 def api_users():
     if request.method == "GET":
         return jsonify(_people_list())
+    if hosted.on():
+        return jsonify({"ok": False, "error": "Send an invite instead."}), 400
     data = request.json or {}
     try:
         created = storage.create_user(
@@ -853,6 +936,20 @@ def _shared_ready(kind: str) -> bool:
     return bool(cfg.get(f"{kind}_enabled") == "1" and all(cfg.get(k) for k in storage.SHARED_SERVERS[kind]))
 
 
+def _remove_person(user: dict, keep: bool = False) -> None:
+    try:
+        if user["space"] != people.MAIN:
+            _stop_work(user["space"])
+        _forget_person(storage.delete_user(user["id"], keep_file=keep))
+    except (ValueError, OSError, sqlite3.Error):
+        if _player_desk:
+            _player_desk.reopen(user["space"])
+        raise
+
+
+app.register_blueprint(accounts.build(_start_session, _remove_person, _error_page))
+
+
 def _people_list() -> dict:
     names = {kind: storage.shared_accounts(kind) for kind in SHARED_NAMES}
     items = []
@@ -867,6 +964,7 @@ def _people_list() -> dict:
         "invites": storage.list_invites(),
         "servers": [kind for kind in SHARED_NAMES if _shared_ready(kind)],
         "players": {"limit": _player_limit(), "most": MOST_PLAYERS, "suggested": _suggested_players()},
+        "signups": {"mode": accounts.mode(), "email": mailer.ready(), "most": hosted.most_people()} if hosted.on() else None,
     }
 
 
@@ -892,8 +990,13 @@ def api_invite_cancel(invite_id: str):
 @app.route("/api/users/<int:user_id>/reset", methods=["POST"])
 @admin_required
 def api_user_reset_link(user_id: int):
-    if not storage.get_user_by_id(user_id):
+    user = storage.get_user_by_id(user_id)
+    if not user:
         return jsonify({"ok": False, "error": "That person doesn't exist."}), 404
+    if hosted.on():
+        if accounts.send_reset(user):
+            return jsonify({"ok": True, "sent": True})
+        return jsonify({"ok": False, "error": "Couldn't send a reset email. They may have no email saved, or too many were sent."}), 400
     invite = storage.create_invite(user_id=user_id)
     return jsonify({"ok": True, "link": _join_link(invite["code"]), "expires_at": invite["expires_at"]})
 
@@ -977,15 +1080,13 @@ def api_user_delete(user_id: int):
     if g.user and g.user.get("id") == user_id:
         return jsonify({"ok": False, "error": "Cannot delete your own active account."}), 400
     user = storage.get_user_by_id(user_id)
+    if not user:
+        return jsonify({"ok": False, "error": "User not found."}), 400
     try:
-        if user and user["space"] != people.MAIN:
-            _stop_work(user["space"])
-        _forget_person(storage.delete_user(user_id, keep_file=request.args.get("keep") == "1"))
-        return jsonify({"ok": True})
+        _remove_person(user, request.args.get("keep") == "1" and not hosted.on())
     except (ValueError, OSError, sqlite3.Error) as exc:
-        if user and _player_desk:
-            _player_desk.reopen(user["space"])
         return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True})
 
 
 _badge_art_cache: collections.OrderedDict[str, str] = collections.OrderedDict()
@@ -1234,10 +1335,21 @@ def _save_own(key: str, value: str) -> None:
     storage.set_config(key, value)
 
 
+ADDRESS_KEYS = ("apple_auth_server", "listenbrainz_url", "notify_webhook_url", "plex_url", "jellyfin_url", "subsonic_url", "maloja_url")
+
+
+def _address_problem(data: dict) -> str:
+    if not hosted.on():
+        return ""
+    return next((p for k in ADDRESS_KEYS if data.get(k) and (p := netguard.problem(str(data[k])))), "")
+
+
 @app.route("/api/settings", methods=["POST"])
 @login_required
 def api_save_settings():
     data = request.json or {}
+    if problem := _address_problem(data):
+        return jsonify({"ok": False, "error": problem}), 400
     editable = (
         "source_mode",
         "apple_mode",
@@ -2890,6 +3002,7 @@ def api_setup_state():
             },
             "health": health,
             "shared": _shared_state(),
+            "hosted": hosted.on(),
             "spotify_listen": {
                 "back": _spotify_back(),
                 "account": storage.get_config("spotify_listen_account"),
@@ -2907,6 +3020,8 @@ def api_setup_state():
 @login_required
 def api_setup_save():
     data = request.get_json(silent=True) or {}
+    if problem := _address_problem(data):
+        return jsonify({"ok": False, "error": problem}), 400
     allowed = {
         "source_mode", "apple_mode", "apple_auth_server", "apple_user_token",
         "lastfm_username", "lastfm_api_key", "lastfm_api_secret",
@@ -3154,8 +3269,8 @@ def api_pipeline_overview():
 
     return jsonify(
         {
-            "sources": sources_list,
-            "clients": clients_list,
+            "sources": [x for x in sources_list if not (hosted.on() and x["id"] == "ytmusic")],
+            "clients": [x for x in clients_list if not (hosted.on() and x["id"] == "spotify")],
             "config": {
                 "plex_url": storage.own_value("plex_url") if not people.is_main() else cfg.get("plex_url", ""),
                 "plex_shared": bool(storage.shared_server("plex")),
@@ -3305,6 +3420,8 @@ def api_pipeline_discord():
 @login_required
 def api_pipeline_save_sources():
     data = request.json or {}
+    if problem := _address_problem(data):
+        return jsonify({"ok": False, "error": problem}), 400
     for kind, name in SHARED_NAMES.items():
         if storage.shared_server(kind):
             data = {k: v for k, v in data.items() if not k.startswith(f"{kind}_")}
@@ -3694,7 +3811,7 @@ class PollSchedule:
     def __init__(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
 
-        self._pool = ThreadPoolExecutor(max_workers=self.WORKERS, thread_name_prefix="poll")
+        self._pool = ThreadPoolExecutor(max_workers=self.WORKERS * (4 if hosted.on() else 1), thread_name_prefix="poll")
         self._busy: dict[str, set[str]] = {}
         self._due: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
@@ -3709,6 +3826,7 @@ class PollSchedule:
         inner = people.bound(work)
 
         def run() -> None:
+            began = time.monotonic()
             try:
                 inner(*args)
             except people.NotSignedIn:
@@ -3716,8 +3834,11 @@ class PollSchedule:
             except Exception:
                 log.exception("Background check %s failed", name)
             finally:
+                took = time.monotonic() - began
                 with self._lock:
                     busy.discard(name)
+                    if hosted.on() and took > 8 and name not in ("retry", "tidy"):
+                        self._due[(space, name)] = time.monotonic() + min(1800, took * 20)
 
         self._pool.submit(run)
 
@@ -3736,6 +3857,8 @@ class PollSchedule:
                         interval = min(300, max(5, int(cfg.get("poll_interval", "5"))))
                     except ValueError:
                         interval = 5
+                    if hosted.on():
+                        interval = max(hosted.SLOWEST_CHECK, interval)
                     for name, fn in jobs:
                         self._start(space, name, interval - 0.5, _poll_once, name, fn, cfg)
                     soonest = min(soonest, interval)
@@ -4130,8 +4253,9 @@ def start_background_workers() -> None:
         elif storage.user_count() == 0:
             log.info("Setup code: %s. Open Nowheard in your browser and enter it to create your account.", _setup_code())
         threading.Thread(target=source_poller_loop, daemon=True, name="poller").start()
-        threading.Thread(target=player_desk_loop, daemon=True, name="players").start()
-        threading.Thread(target=playlist_sync_loop, daemon=True, name="playlists").start()
+        if not hosted.on():
+            threading.Thread(target=player_desk_loop, daemon=True, name="players").start()
+            threading.Thread(target=playlist_sync_loop, daemon=True, name="playlists").start()
         threading.Thread(target=transfer_sync_loop, daemon=True, name="transfer-sync").start()
         _for_everyone(importer.continue_after_restart, "Couldn't continue an import")
         _for_everyone(transfer.continue_after_restart, "Couldn't continue a transfer")

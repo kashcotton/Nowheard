@@ -29,6 +29,12 @@
           <span class="w-24 shrink-0 text-[15px]">Username</span>
           <input type="text" name="username" value="{{ username or '' }}" required autofocus minlength="2" maxlength="48" autocomplete="username" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="Choose a username">
         </label>
+        {% if hosted %}
+        <label class="row">
+          <span class="w-24 shrink-0 text-[15px]">Email</span>
+          <input type="email" name="email" value="{{ email or '' }}" required maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="you@example.com">
+        </label>
+        {% endif %}
         {% endif %}
         <label class="row">
           <span class="w-24 shrink-0 text-[15px]">Password</span>
@@ -39,6 +45,12 @@
           <input type="password" name="confirm" required minlength="8" autocomplete="new-password" class="flex-1 min-w-0 bg-transparent outline-none text-[15px] placeholder:text-ink-3" placeholder="Repeat password">
         </label>
       </div>
+      {% if hosted and not returning %}
+      <p class="group-footer text-center">We'll send you a link to confirm your email.</p>
+      {% if terms_link and privacy_link %}
+      <p class="group-footer text-center">By creating an account, you agree to the <a class="text-accent" href="{{ terms_link }}" target="_blank" rel="noopener">Terms</a> and <a class="text-accent" href="{{ privacy_link }}" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+      {% endif %}
+      {% endif %}
       <button type="submit" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">{% if returning %}Save and Sign In{% else %}Create Account{% endif %}</button>
     </form>
   </div>

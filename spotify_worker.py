@@ -14,6 +14,7 @@ from typing import Any, Callable, Optional
 
 import requests
 
+import hosted
 import matching
 import people
 import storage
@@ -336,6 +337,8 @@ class SpotifyPlayer:
         return headers
 
     def launch(self) -> None:
+        if hosted.on():
+            raise RuntimeError("Spotify playback isn't available on this server.")
         from playwright.sync_api import sync_playwright
 
         self._session_expired = False

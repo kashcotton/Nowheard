@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
+import hosted
 import people
 import security
 import songkeys
@@ -194,6 +195,7 @@ def reset_connections() -> None:
     _db_epoch += 1
     with _cfg_lock:
         _cfg_cache.clear()
+    _forget_tokens()
 
 
 def _open_connection(path: Path) -> sqlite3.Connection:
@@ -204,6 +206,9 @@ def _open_connection(path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA temp_store=MEMORY")
     conn.execute("PRAGMA cache_size=-1024")
+    if hosted.on() and path != DB_PATH:
+        size = int(conn.execute("PRAGMA page_size").fetchone()[0])
+        conn.execute(f"PRAGMA max_page_count={hosted.person_bytes() * 6 // 5 // size}")
     return conn
 
 
@@ -286,6 +291,7 @@ def _prepare_person(path: Path) -> None:
         except BaseException:
             _prepared.discard(str(path))
             raise
+    _forget_tokens()
 
 
 RENAMED_DEFAULTS = (
@@ -315,7 +321,24 @@ def _separate_people() -> None:
             )
             """
         )
-        if "space" in {r["name"] for r in conn.execute("PRAGMA table_info(users)")}:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS email_links (
+                code_hash     TEXT PRIMARY KEY,
+                user_id       INTEGER NOT NULL DEFAULT 0,
+                username      TEXT NOT NULL DEFAULT '',
+                email         TEXT NOT NULL,
+                password_hash TEXT NOT NULL DEFAULT '',
+                invite        TEXT NOT NULL DEFAULT '',
+                expires_at    INTEGER NOT NULL
+            )
+            """
+        )
+        have = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
+        if "email" not in have:
+            conn.execute("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(LOWER(email)) WHERE email != ''")
+        if "space" in have:
             return
         accounts = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
     if accounts:
@@ -859,6 +882,8 @@ def _stored_config() -> tuple[dict[str, str], dict[str, str]]:
             plain[k] = security.decrypt_value(v, DB_PATH.parent)
         else:
             plain[k] = v
+    if hosted.on():
+        plain.update(hosted.TURNED_OFF)
     if generation == write_generation():
         with _cfg_lock:
             _cfg_cache[key] = (epoch, raw, plain)
@@ -872,7 +897,7 @@ def _main_value(key: str) -> str:
 
 def _inherited(key: str, plain: dict[str, str]) -> str:
     group = SHARED_KEYS.get(key)
-    if not group or any(plain.get(k) for k in group):
+    if not group or any(plain.get(k) for k in group) or (hosted.on() and key.startswith("spotify_")):
         return ""
     return _main_value(key)
 
@@ -923,6 +948,8 @@ def shared_server(kind: str) -> dict[str, str]:
 
 
 def set_config(key: str, value: str) -> None:
+    if hosted.on() and key in hosted.TURNED_OFF:
+        return
     stored = (
         security.encrypt_value(value, DB_PATH.parent)
         if key in security.SENSITIVE_KEYS and value
@@ -937,6 +964,8 @@ def set_config(key: str, value: str) -> None:
             )
     finally:
         _invalidate_config()
+        if key in TOKEN_KEYS:
+            _forget_tokens()
 
 
 def get_all_config() -> dict[str, str]:
@@ -1896,9 +1925,10 @@ def authenticate_user(username: str, password: str) -> Optional[dict[str, Any]]:
     if not clean or not password:
         return None
     with connect_main() as conn:
-        row = conn.execute(
-            "SELECT * FROM users WHERE lower(username) = lower(?)", (clean,)
-        ).fetchone()
+        column = "email" if hosted.on() and "@" in clean else "username"
+        row = conn.execute(f"SELECT * FROM users WHERE lower({column}) = lower(?)", (clean,)).fetchone()
+        if not row:
+            security.waste_time(password)
         if not row or not security.verify_password(password, row["password_hash"]):
             return None
         conn.execute("UPDATE users SET last_login = ? WHERE id = ?", (utc_now(), row["id"]))
@@ -1914,7 +1944,7 @@ def authenticate_user(username: str, password: str) -> Optional[dict[str, Any]]:
 def get_user_by_id(user_id: int) -> Optional[dict[str, Any]]:
     with connect_main() as conn:
         row = conn.execute(
-            "SELECT id, username, role, session_version, created_at, last_login, space FROM users WHERE id = ?",
+            "SELECT id, username, role, session_version, created_at, last_login, space, email FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
     return dict(row) if row else None
@@ -1929,17 +1959,32 @@ def verify_user_password(user_id: int, password: str) -> bool:
 def list_users() -> list[dict[str, Any]]:
     with connect_main() as conn:
         rows = conn.execute(
-            "SELECT id, username, role, created_at, last_login, space FROM users ORDER BY id ASC"
+            "SELECT id, username, role, created_at, last_login, space, email FROM users ORDER BY id ASC"
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def create_user(username: str, password: str, role: str = "user") -> dict[str, Any]:
+def _clean_name(username: str) -> str:
     clean = (username or "").strip()
     if len(clean) < 2 or len(clean) > 48:
         raise ValueError("Username must be between 2 and 48 characters.")
+    if hosted.on() and user_count() and (problem := hosted.name_problem(clean)):
+        raise ValueError(problem)
+    return clean
+
+
+def check_password(password: str) -> None:
     if len(password or "") < 8:
         raise ValueError("Password must be at least 8 characters.")
+    if len(password) > 1000:
+        raise ValueError("That password is too long.")
+
+
+def create_user(username: str, password: str, role: str = "user", email: str = "", password_hash: str = "") -> dict[str, Any]:
+    clean = _clean_name(username)
+    if not password_hash:
+        check_password(password)
+        password_hash = security.hash_password(password)
     role_val = "admin" if role == "admin" else "user"
     with connect_main() as conn:
         existing = conn.execute(
@@ -1950,17 +1995,93 @@ def create_user(username: str, password: str, role: str = "user") -> dict[str, A
         taken = conn.execute("SELECT 1 FROM users WHERE space = ''").fetchone()
         space = secrets.token_hex(8) if taken else people.MAIN
         cur = conn.execute(
-            "INSERT INTO users (username, password_hash, role, session_version, created_at, space) "
-            "VALUES (?, ?, ?, 1, ?, ?)",
-            (clean, security.hash_password(password), role_val, utc_now(), space),
+            "INSERT INTO users (username, password_hash, role, session_version, created_at, space, email) "
+            "VALUES (?, ?, ?, 1, ?, ?, ?)",
+            (clean, password_hash, role_val, utc_now(), space, email),
         )
         return {"id": int(cur.lastrowid), "username": clean, "role": role_val, "space": space}
 
 
+def name_taken(username: str) -> bool:
+    with connect_main() as conn:
+        return conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", ((username or "").strip(),)).fetchone() is not None
+
+
+def user_by_email(email: str) -> Optional[dict[str, Any]]:
+    with connect_main() as conn:
+        row = conn.execute("SELECT id FROM users WHERE email != '' AND lower(email) = lower(?)", ((email or "").strip(),)).fetchone()
+    return get_user_by_id(row["id"]) if row else None
+
+
+def set_email(user_id: int, email: str) -> None:
+    try:
+        with connect_main() as conn:
+            conn.execute("UPDATE users SET email = ? WHERE id = ?", (email, user_id))
+    except sqlite3.IntegrityError:
+        raise ValueError("Another account uses that email.") from None
+
+
+def save_email_link(email: str, hours: int, user_id: int = 0, username: str = "", password_hash: str = "", invite: str = "") -> str:
+    code, now = secrets.token_urlsafe(32), int(time.time())
+    with connect_main() as conn:
+        conn.execute("DELETE FROM email_links WHERE expires_at < ? OR (user_id > 0 AND user_id = ?)", (now, user_id))
+        conn.execute(
+            "INSERT INTO email_links (code_hash, user_id, username, email, password_hash, invite, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (_code_hash(code), int(user_id), username, email, password_hash, _code_hash(invite) if invite else "", now + hours * 3600),
+        )
+    return code
+
+
+def email_link(code: str) -> Optional[dict[str, Any]]:
+    with connect_main() as conn:
+        row = conn.execute("SELECT * FROM email_links WHERE code_hash = ? AND expires_at > ?", (_code_hash(code), int(time.time()))).fetchone()
+    return dict(row) if row else None
+
+
+def finish_sign_up(code: str, username: str, need_invite: bool) -> dict[str, Any]:
+    with connect_main() as conn:
+        row = conn.execute(
+            "DELETE FROM email_links WHERE code_hash = ? AND user_id = 0 AND expires_at > ? RETURNING *", (_code_hash(code), int(time.time()))
+        ).fetchone()
+        if not row:
+            raise ValueError("This link has expired or was already used.")
+        role = "user"
+        if row["invite"]:
+            invite = conn.execute("DELETE FROM invites WHERE code_hash = ? AND user_id = 0 AND expires_at > ? RETURNING role", (row["invite"], int(time.time()))).fetchone()
+            if not invite and need_invite:
+                raise ValueError("Your invite has expired or was already used. Ask for a new one.")
+            role = invite["role"] if invite else "user"
+        elif need_invite:
+            raise ValueError("New accounts need an invite right now.")
+        if conn.execute("SELECT 1 FROM users WHERE lower(email) = lower(?)", (row["email"],)).fetchone():
+            raise ValueError("That email already has an account. Sign in instead.")
+        user = create_user(username, "", role=role, email=row["email"], password_hash=row["password_hash"])
+        conn.execute("DELETE FROM email_links WHERE user_id = 0 AND lower(email) = lower(?)", (row["email"],))
+    return get_user_by_id(user["id"]) or user
+
+
+def finish_email_change(code: str) -> dict[str, Any]:
+    with connect_main() as conn:
+        row = conn.execute(
+            "DELETE FROM email_links WHERE code_hash = ? AND user_id > 0 AND expires_at > ? RETURNING *", (_code_hash(code), int(time.time()))
+        ).fetchone()
+        if not row:
+            raise ValueError("This link has expired or was already used.")
+        set_email(row["user_id"], row["email"])
+    return dict(row)
+
+
+def person_size() -> int:
+    base = str(db_path())
+    return sum(p.stat().st_size for p in (Path(base), Path(base + "-wal")) if p.exists())
+
+
+def files_size() -> int:
+    return sum(p.stat().st_size for p in files_folder().rglob("*") if p.is_file()) if not people.is_main() else 0
+
+
 def update_username(user_id: int, new_username: str) -> str:
-    clean = (new_username or "").strip()
-    if len(clean) < 2 or len(clean) > 48:
-        raise ValueError("Username must be between 2 and 48 characters.")
+    clean = _clean_name(new_username)
     with connect_main() as conn:
         existing = conn.execute(
             "SELECT id FROM users WHERE lower(username) = lower(?) AND id != ?", (clean, user_id)
@@ -1972,8 +2093,7 @@ def update_username(user_id: int, new_username: str) -> str:
 
 
 def update_password(user_id: int, new_password: str) -> int:
-    if len(new_password or "") < 8:
-        raise ValueError("Password must be at least 8 characters.")
+    check_password(new_password)
     with connect_main() as conn:
         conn.execute(
             "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
@@ -2005,7 +2125,7 @@ def update_user_role(user_id: int, role: str) -> None:
 
 def delete_user(user_id: int, keep_file: bool = False) -> str:
     with connect_main() as conn:
-        row = conn.execute("SELECT role, space, username FROM users WHERE id = ?", (user_id,)).fetchone()
+        row = conn.execute("SELECT role, space, username, email FROM users WHERE id = ?", (user_id,)).fetchone()
         if not row:
             raise ValueError("User not found.")
         if row["space"] == people.MAIN:
@@ -2021,6 +2141,7 @@ def delete_user(user_id: int, keep_file: bool = False) -> str:
     with connect_main() as conn:
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         conn.execute("DELETE FROM invites WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM email_links WHERE user_id = ? OR (email != '' AND lower(email) = lower(?))", (user_id, row["email"]))
     for kind in SHARED_SERVERS:
         set_shared_account(kind, row["space"], "")
     _erase(row["space"])
@@ -2035,9 +2156,9 @@ def _code_hash(code: str) -> str:
     return hashlib.sha256((code or "").strip().encode()).hexdigest()
 
 
-def create_invite(role: str = "user", user_id: int = 0) -> dict[str, Any]:
+def create_invite(role: str = "user", user_id: int = 0, hours: int = 0) -> dict[str, Any]:
     code = secrets.token_urlsafe(24)
-    expires = int(time.time()) + (RESET_HOURS * 3600 if user_id else INVITE_DAYS * 86400)
+    expires = int(time.time()) + (hours or (RESET_HOURS if user_id else INVITE_DAYS * 24)) * 3600
     with connect_main() as conn:
         conn.execute("DELETE FROM invites WHERE expires_at < ? OR (user_id > 0 AND user_id = ?)", (int(time.time()), user_id))
         conn.execute(
@@ -2114,6 +2235,7 @@ def _erase(space: str) -> None:
     reset_connections()
     _prepared.discard(str(path))
     people.forget(space)
+    _forget_tokens()
     for end in ("", "-wal", "-shm"):
         Path(str(path) + end).unlink(missing_ok=True)
     shutil.rmtree(folder, ignore_errors=True)
@@ -2131,16 +2253,46 @@ def username_here() -> str:
     return row["username"] if row else ""
 
 
+TOKEN_KEYS = ("webhook_token", "badge_token")
+_tokens: dict[str, dict[str, str]] = {}
+_tokens_lock = threading.Lock()
+_tokens_turn = 0
+
+
+def _forget_tokens() -> None:
+    global _tokens_turn
+    with _tokens_lock:
+        _tokens_turn += 1
+        _tokens.clear()
+
+
+def _token_of(space: str, key: str) -> str:
+    try:
+        with people.acting_as(space):
+            return get_config(key)
+    except people.NotSignedIn:
+        return ""
+
+
 def space_for_token(provided: str, key: str) -> Optional[str]:
     if not provided:
         return None
-    match = None
-    for space in spaces():
-        with people.acting_as(space):
-            expected = get_config(key)
-        if expected and hmac.compare_digest(provided.encode(), expected.encode()) and match is None:
-            match = space
-    return match
+    wanted = _code_hash(provided)
+    with _tokens_lock:
+        known, turn = _tokens.get(key), _tokens_turn
+    if known is None:
+        known = {}
+        for space in spaces():
+            token = _token_of(space, key)
+            if token:
+                known.setdefault(_code_hash(token), space)
+        with _tokens_lock:
+            if turn == _tokens_turn:
+                _tokens[key] = known
+    space = known.get(wanted)
+    if space is None or not hmac.compare_digest(_token_of(space, key).encode(), provided.strip().encode()):
+        return None
+    return space
 
 
 def library_stats() -> dict[str, int]:

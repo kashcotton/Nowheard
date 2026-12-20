@@ -28,6 +28,8 @@ You can [read the script](https://github.com/kashcotton/Nowheard/blob/main/web/i
 
 A new install asks for a setup code before anyone can create the first account. The quick installer puts it in the link. Otherwise, run `docker logs nowheard` or look at `data/.setup-code`. It stops working once your account exists. You won't be asked for one if you set `DASHBOARD_PASSWORD`, which Coolify does for you.
 
+Running it for people you don't know? See [Hosting for Others](Hosting-for-Others.md).
+
 ## Docker Compose
 
 ```sh
