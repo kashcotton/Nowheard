@@ -24,7 +24,7 @@ Nowheard runs in a low-RAM Docker container (`linux/amd64` and `linux/arm64`, ~4
 
 - [Homepage](https://nowheard.pages.dev/): Product overview, deployment guides, and documentation
 - [Live Demo](https://nowheard.pages.dev/demo): Interactive browser sandbox to simulate plays, test regex transformers, browse Unified Library, and preview Discord Rich Presence & Live SVG Badge
-- [Wiki & Documentation](https://nowheard.pages.dev/wiki): Complete self-hosted guide covering Docker, Coolify, Sources, Clients, Pipeline, Discord Rich Presence, Live Badge, Security, and Troubleshooting
+- [Wiki & Documentation](https://nowheard.pages.dev/wiki): Complete self-hosted guide covering Docker, Coolify, Hosting for Others, Sources, Clients, Pipeline, Discord Rich Presence, Live Badge, Security, and Troubleshooting
 - [Connect Apple Music](https://nowheard.pages.dev/connect): One-click official MusicKit JS authorization portal for self-hosted Nowheard instances
 - [GitHub Repository](https://github.com/kashcotton/Nowheard): Full source code, Dockerfile, docker-compose.yml, coolify-compose.yml, portainer-stack.yml, and native macOS Swift app
 

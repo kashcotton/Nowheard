@@ -75,6 +75,7 @@
         <a href="#transfer" class="toc-link">Transfer Playlists</a>
         <a href="#lastfm-export" class="toc-link">Export Last.fm</a>
         <a href="#people" class="toc-link">Share Your Server</a>
+        <a href="#hosting" class="toc-link">Hosting for Others</a>
         <a href="#env-ref" class="toc-link">Environment Variables</a>
         <a href="#security" class="toc-link">Security, RBAC &amp; RAM</a>
         <a href="#troubleshooting" class="toc-link">Troubleshooting</a>
@@ -562,6 +563,75 @@ environment:
           <div>
             <h3 class="text-sm font-semibold text-ink">What the server's owner can still reach</h3>
             <p class="text-sm text-ink-2 leading-relaxed mt-1">The app keeps people apart, but whoever runs the server can open the files on it. An admin who opens a reset link themselves could also sign in as that person. Only join a server run by someone you trust.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="hosting" class="wiki-section surface p-6 sm:p-8 space-y-5">
+        <h2 class="large-title">Hosting for Others</h2>
+        <p class="text-sm text-ink-2 leading-relaxed">Hosted mode is for running Nowheard for people you don't know. If it's only you, or family and friends you trust, you don't need it. <a href="#people" class="text-accent hover:underline">Invite them</a> instead.</p>
+        <p class="surface-subtle p-4 text-sm text-ink-2 leading-relaxed"><b class="text-ink">Not ready for a public launch yet.</b> Accounts, limits, and network protection are in place. Off-server backups and load testing are still to come.</p>
+        <div class="space-y-4">
+          <div>
+            <h3 class="text-sm font-semibold text-ink">What changes</h3>
+            <ul class="mt-2 space-y-2 text-sm text-ink-2 list-disc list-inside leading-relaxed">
+              <li>People sign up with an email address and confirm it before an account is created. They can reset their own password, download all their data, and delete their account.</li>
+              <li>Nowheard never connects to private network addresses, so nobody can use your server to look around your network. A Plex, Jellyfin, or Navidrome server that only works at home can send its plays out instead. The Setup Guide shows how, under <b class="text-ink">My server only works at home</b>. Plex needs Plex Pass for this.</li>
+              <li>Sign-ins, sign-ups, emails, requests, uploads, and storage all have limits.</li>
+              <li>Playing songs into Spotify, Blends, the YouTube Music sign-in, and restoring a backup are turned off. Only self-hosted servers have those.</li>
+              <li>YouTube Music works through the <a href="https://github.com/kashcotton/Nowheard/blob/main/docs/wiki/Browser-Extension.md" class="text-accent hover:underline">browser extension</a>, so nobody's Google sign-in is stored on your server.</li>
+              <li>Your own Spotify Client ID is never shared. People who want Spotify scrobbling add their own.</li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Set it up</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">In Coolify, use <code class="text-ink">/hosted-compose.yml</code> as the <b class="text-ink">Docker Compose Location</b>. It doesn't open a port to the internet, so everyone goes through the proxy, and it caps memory at 3 GB (<code class="text-ink">NOWHEARD_MEMORY</code>). Use a new, empty server. Don't turn this on for the Nowheard you already use.</p>
+          </div>
+        </div>
+        <div class="surface-subtle overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="border-b border-sep text-ink-2">
+                <tr>
+                  <th class="px-4 py-2.5 font-medium">Setting</th>
+                  <th class="px-4 py-2.5 font-medium">Default</th>
+                  <th class="px-4 py-2.5 font-medium">What it does</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-sep/[0.06] text-ink-2">
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_HOSTED</td><td class="px-4 py-2.5 font-mono">off</td><td class="px-4 py-2.5">Set to <code class="text-ink">1</code> to turn hosted mode on</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_PUBLIC_URL</td><td class="px-4 py-2.5 font-mono">required</td><td class="px-4 py-2.5">The full address people use, such as <code class="text-ink">https://nowheard.example.com</code>. Nowheard only answers on this address</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_SMTP_HOST / PORT / USER / PASSWORD</td><td class="px-4 py-2.5 font-mono">port 587</td><td class="px-4 py-2.5">Your email provider's SMTP details. Nobody can sign up until email works. Port 587 uses STARTTLS and 465 uses TLS</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_SMTP_FROM</td><td class="px-4 py-2.5 font-mono">empty</td><td class="px-4 py-2.5">The sender, such as <code class="text-ink">Nowheard &lt;hello@mail.example.com&gt;</code></td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_OWN_ADDRESSES</td><td class="px-4 py-2.5 font-mono">empty</td><td class="px-4 py-2.5">Your server's public IP addresses, separated by commas. Needed if your domain points at Cloudflare or another proxy, so Nowheard can't be pointed back at your own server</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_PROXIES</td><td class="px-4 py-2.5 font-mono">1</td><td class="px-4 py-2.5">How many proxies are in front of Nowheard. <code class="text-ink">1</code> for Coolify, <code class="text-ink">2</code> for Cloudflare in front of Coolify. If this is too high, people can get around the limits</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_MAX_PEOPLE</td><td class="px-4 py-2.5 font-mono">100</td><td class="px-4 py-2.5">Most accounts allowed</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_MAX_PERSON_MB</td><td class="px-4 py-2.5 font-mono">250</td><td class="px-4 py-2.5">Storage for each person</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_MAX_UPLOAD_MB</td><td class="px-4 py-2.5 font-mono">100</td><td class="px-4 py-2.5">Largest import file</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_TERMS_URL / PRIVACY_URL</td><td class="px-4 py-2.5 font-mono">empty</td><td class="px-4 py-2.5">Shown on the sign-up page when both are set</td></tr>
+                <tr><td class="px-4 py-2.5 font-mono text-ink">NOWHEARD_ENCRYPTION_KEY</td><td class="px-4 py-2.5 font-mono">required</td><td class="px-4 py-2.5">A long random text that protects saved logins. Set it before the first start and keep a copy somewhere safe. Without it, saved logins in a copy of your data can't be opened</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="space-y-4">
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Letting people in</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">On the <b class="text-ink">Admin</b> page, under <b class="text-ink">People</b>, choose who can create an account: nobody, people with an invite, or anyone. It starts with invites only.</p>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">Running the server</h3>
+            <ul class="mt-2 space-y-2 text-sm text-ink-2 list-disc list-inside leading-relaxed">
+              <li><b class="text-ink">Health:</b> memory, processor, disk space, email, and whether music checks are running on time.</li>
+              <li><b class="text-ink">People:</b> who has an account, when they joined, signed in, and last scrobbled, and how much storage they use. You can suspend, unsuspend, or delete an account, and send a password reset.</li>
+              <li><b class="text-ink">Problems:</b> errors from the last 7 days, grouped.</li>
+              <li><b class="text-ink">Alerts:</b> a message to ntfy or Discord when something needs attention.</li>
+            </ul>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">Suspending signs a person out, stops their scrobbling, and blocks their app keys. Their history is kept.</p>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-ink">What you can see</h3>
+            <p class="text-sm text-ink-2 leading-relaxed mt-1">The Admin page never shows what anyone listens to. Errors are recorded without song names or addresses. Whoever runs the server can still read its files, so say so in your privacy policy.</p>
           </div>
         </div>
       </section>
