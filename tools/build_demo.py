@@ -23,6 +23,10 @@ PAGES = {
     "replay": "/replay",
     "insights": "/insights",
     "library": "/library",
+    "charts": "/charts",
+    "music/artist": "/music/artist",
+    "music/album": "/music/album",
+    "music/song": "/music/song",
     "blends": "/blends",
     "transfer": "/transfer",
     "pipeline": "/pipeline",
@@ -32,7 +36,7 @@ PAGES = {
     "account": "/account",
 }
 
-ROUTES = ["/scrobbles", "/move", "/replay", "/insights", "/library", "/blends", "/transfer", "/pipeline", "/setup", "/settings", "/logs", "/account", "/logout"]
+ROUTES = ["/scrobbles", "/move", "/replay", "/insights", "/library", "/charts", "/blends", "/transfer", "/pipeline", "/setup", "/settings", "/logs", "/account", "/logout"]
 
 SONGS = [
     ("Nights", "Frank Ocean", "Blonde", 307, 9),
@@ -132,6 +136,7 @@ def main() -> None:
         res = client.get(path)
         if res.status_code != 200:
             raise SystemExit(f"{path} returned {res.status_code}")
+        (DEMO / f"{name}.html").parent.mkdir(parents=True, exist_ok=True)
         (DEMO / f"{name}.html").write_text(rewrite(res.get_data(as_text=True), CSRF))
 
     with storage.connect_db() as conn:
@@ -154,6 +159,13 @@ def main() -> None:
     for m in snap["replay_all"].get("periods", {}).get("months", [])[:12]:
         m = m.get("month") if isinstance(m, dict) else m
         snap[f"replay_{m}"] = client.get(f"/api/replay?period={m}").get_json()
+    snap["charts"] = {k: {r: client.get(f"/api/charts/{k}?range={r}&limit=200").get_json() for r in ("7d", "30d", "365d", "all")} for k in ("artist", "album", "song")}
+    snap["music"] = {}
+    for kind, field in (("artist", ""), ("album", "album"), ("song", "track")):
+        for row in snap["charts"][kind]["all"]["items"]:
+            name = row[field] if field else ""
+            got = client.get(f"/api/music/{kind}", query_string={"artist": row["artist"], "name": name}).get_json()
+            snap["music"][f"{kind}::{row['artist']}::{name}"] = got["item"]
     previews: dict[str, str] = {}
     images: dict[str, str] = {}
     for key, val in snap.items():

@@ -13,7 +13,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 import people
 import security
@@ -72,6 +72,8 @@ ENV_MAP = {
     "subsonic_enabled": "SUBSONIC_ENABLED",
     "ytmusic_scrobble": "YTMUSIC_SCROBBLE",
     "ytmusic_cookie": "YTMUSIC_COOKIE",
+    "spotify_listen": "SPOTIFY_LISTEN",
+    "spotify_listen_tokens": "SPOTIFY_LISTEN_TOKENS",
     "maloja_url": "MALOJA_URL",
     "maloja_api_key": "MALOJA_API_KEY",
     "maloja_enabled": "MALOJA_ENABLED",
@@ -115,6 +117,7 @@ DEFAULTS = {
     "jellyfin_enabled": "0",
     "subsonic_enabled": "0",
     "ytmusic_scrobble": "0",
+    "spotify_listen": "0",
     "maloja_enabled": "0",
     "client_spotify_enabled": "1",
     "client_lastfm_enabled": "0",
@@ -504,6 +507,18 @@ def _set_up_tables() -> None:
             conn.execute("ALTER TABLE plays ADD COLUMN import_id INTEGER NOT NULL DEFAULT 0")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_import ON plays(import_id) WHERE import_id > 0")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plays_artist ON plays(LOWER(artist), played_at)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS loved_songs (
+                norm_key TEXT PRIMARY KEY,
+                track    TEXT NOT NULL,
+                artist   TEXT NOT NULL,
+                album    TEXT NOT NULL DEFAULT '',
+                artwork  TEXT NOT NULL DEFAULT '',
+                loved_at INTEGER NOT NULL
+            )
+            """
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS imports (
@@ -1425,6 +1440,45 @@ def play_exists(norm_key: str, played_at: int, window_seconds: int = 90) -> bool
         return row is not None
 
 
+def song_played_near(norm_key: str, played_at: float, window_seconds: float) -> bool:
+    return play_exists(norm_key, int(played_at), int(window_seconds))
+
+
+def mirrored_around(track: str, artist: str, first: float, last: float, slack: int = 120) -> bool:
+    key = songkeys.song_key(artist, track)
+    since = datetime.fromtimestamp(first - 86400, timezone.utc).isoformat()
+    with connect_db() as conn:
+        rows = conn.execute(
+            "SELECT track, artist, status, created_at, updated_at FROM queue WHERE status IN ('playing', 'synced') AND updated_at >= ?", (since,)
+        ).fetchall()
+    for r in rows:
+        if songkeys.song_key(r["artist"], r["track"]) != key:
+            continue
+        began = datetime.fromisoformat(r["created_at"]).timestamp()
+        ended = last if r["status"] == "playing" else datetime.fromisoformat(r["updated_at"]).timestamp()
+        if began - slack <= last and first <= ended + slack:
+            return True
+    return False
+
+
+def count_between(first: int, last: int) -> int:
+    with connect_db() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM plays WHERE played_at BETWEEN ? AND ?", (int(first), int(last))).fetchone()[0])
+
+
+def plays_page(first: int, last: int, limit: int, offset: int) -> list[dict[str, Any]]:
+    with connect_db() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT id, track, artist, album, artwork, played_at, duration, source FROM plays WHERE played_at BETWEEN ? AND ? "
+            "ORDER BY played_at DESC, id DESC LIMIT ? OFFSET ?", (int(first), int(last), int(limit), int(offset)),
+        )]
+
+
+def first_play() -> int:
+    with connect_db() as conn:
+        return int(conn.execute("SELECT COALESCE(MIN(played_at), 0) FROM plays").fetchone()[0])
+
+
 def record_play(
     source: str,
     track: str,
@@ -2134,6 +2188,10 @@ def has_jellyfin_configured(cfg: dict[str, str]) -> bool:
     return cfg.get("jellyfin_enabled") == "1" and bool(cfg.get("jellyfin_url") and cfg.get("jellyfin_api_key"))
 
 
+def has_spotify_listen_configured(cfg: dict[str, str]) -> bool:
+    return cfg.get("spotify_listen") == "1" and bool(cfg.get("spotify_listen_tokens"))
+
+
 def has_ytmusic_configured(cfg: dict[str, str]) -> bool:
     return cfg.get("ytmusic_scrobble") == "1" and bool(cfg.get("ytmusic_cookie"))
 
@@ -2523,6 +2581,36 @@ def search_plays(query: str = "", limit: int = 100, offset: int = 0) -> tuple[li
 
 
 ASSUMED_TRACK_SECONDS = 210
+_SECONDS = f"SUM(CASE WHEN duration > 0 THEN duration ELSE {ASSUMED_TRACK_SECONDS} END)"
+
+
+def _labels(shape: str) -> Callable[[int], str]:
+    label, until = "", -1
+
+    def name(moment: int) -> str:
+        nonlocal label, until
+        if moment >= until:
+            at = datetime.fromtimestamp(moment)
+            label = at.strftime(shape)
+            if "%H" in shape:
+                until = moment + 3600 - at.minute * 60
+            else:
+                until = (datetime(at.year, at.month, at.day) + timedelta(days=1)).timestamp()
+        return label
+
+    return name
+
+
+def _by_date(conn: sqlite3.Connection, shape: str, where: str = "1", params: tuple = ()) -> dict[str, list[int]]:
+    found: dict[str, list[int]] = {}
+    name = _labels(shape)
+    for block, plays, secs in conn.execute(
+        f"SELECT played_at / 900 AS block, COUNT(*), {_SECONDS} FROM plays WHERE {where} GROUP BY block ORDER BY block", params
+    ):
+        total = found.setdefault(name(block * 900), [0, 0])
+        total[0] += plays
+        total[1] += secs or 0
+    return found
 
 
 def replay_periods() -> dict[str, Any]:
@@ -2628,6 +2716,123 @@ def replay_stats(start_ts: int, end_ts: int, limit: int = 10) -> dict[str, Any]:
         "best_streak": best,
         "sources": src_counts,
     }
+
+
+_GROUPS = {
+    "artist": ("LOWER(artist)", "artist != ''"),
+    "album": ("LOWER(artist), LOWER(album)", "album != ''"),
+    "song": ("norm_key", "track != ''"),
+}
+
+
+def chart(kind: str, since: int = 0, query: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    group, keep = _GROUPS[kind]
+    where, params = f"{keep} AND played_at >= ?", [int(since)]
+    for word in (query or "").split()[:6]:
+        like = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        cols = {"artist": ("artist",), "album": ("album", "artist"), "song": ("track", "artist")}[kind]
+        where += " AND (" + " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in cols) + ")"
+        params += [like] * len(cols)
+    with connect_db() as conn:
+        rows = conn.execute(
+            f"SELECT artist, album, track, norm_key, COUNT(*) AS plays, {_SECONDS} AS secs, MAX(artwork) AS artwork, COUNT(*) OVER () AS total "
+            f"FROM plays WHERE {where} GROUP BY {group} ORDER BY plays DESC, secs DESC, {group} LIMIT ? OFFSET ?",
+            (*params, int(limit), int(offset)),
+        ).fetchall()
+        total = rows[0]["total"] if rows else conn.execute(f"SELECT COUNT(*) FROM (SELECT 1 FROM plays WHERE {where} GROUP BY {group})", params).fetchone()[0]
+    loved = loved_among([r["norm_key"] for r in rows]) if kind == "song" else set()
+    return {"total": int(total), "items": [_chart_row(kind, r, loved) for r in rows]}
+
+
+def _chart_row(kind: str, r: Any, loved: set[str]) -> dict[str, Any]:
+    out = {"artist": r["artist"], "plays": int(r["plays"]), "minutes": round((r["secs"] or 0) / 60), "artwork": r["artwork"] or ""}
+    if kind != "artist":
+        out["album"] = r["album"]
+    if kind == "song":
+        out.update(track=r["track"], loved=r["norm_key"] in loved)
+    return out
+
+
+def music_item(kind: str, artist: str, name: str = "") -> Optional[dict[str, Any]]:
+    if kind == "artist":
+        where, params = "LOWER(artist) = LOWER(?)", [artist]
+    elif kind == "album":
+        where, params = "LOWER(artist) = LOWER(?) AND LOWER(album) = LOWER(?)", [artist, name]
+    else:
+        where, params = "norm_key = ?", [songkeys.song_key(artist, name)]
+    group, ranked = _GROUPS[kind]
+    ranked = {"artist": "LOWER(artist) != ''", "song": "1"}.get(kind, ranked)
+    with connect_db() as conn:
+        head = conn.execute(
+            f"SELECT COUNT(*) AS plays, {_SECONDS} AS secs, MIN(played_at) AS first, MAX(played_at) AS last, MAX(artwork) AS artwork, MAX(duration) AS duration, "
+            f"COUNT(DISTINCT norm_key) AS songs, COUNT(DISTINCT NULLIF(LOWER(album), '')) AS albums FROM plays WHERE {where}", params,
+        ).fetchone()
+        if not head["plays"]:
+            return None
+        newest = conn.execute(f"SELECT track, artist, album FROM plays WHERE {where} ORDER BY album = '', played_at DESC LIMIT 1", params).fetchone()
+        rank = conn.execute(
+            f"SELECT COUNT(*) FROM (SELECT 1 FROM plays WHERE {ranked} GROUP BY {group} HAVING COUNT(*) > ?)", (head["plays"],)
+        ).fetchone()[0]
+        months = {m: c for m, (c, _) in _by_date(conn, "%Y-%m", where, tuple(params)).items()}
+        recent = conn.execute(
+            f"SELECT id, track, artist, album, artwork, played_at, source FROM plays WHERE {where} ORDER BY played_at DESC, id DESC LIMIT 10", params
+        ).fetchall()
+        songs = albums = []
+        if kind != "song":
+            songs = conn.execute(
+                f"SELECT artist, album, track, norm_key, COUNT(*) AS plays, {_SECONDS} AS secs, MAX(artwork) AS artwork FROM plays "
+                f"WHERE {where} GROUP BY norm_key ORDER BY plays DESC, secs DESC LIMIT 50", params,
+            ).fetchall()
+        if kind == "artist":
+            albums = conn.execute(
+                f"SELECT artist, album, track, norm_key, COUNT(*) AS plays, {_SECONDS} AS secs, MAX(artwork) AS artwork FROM plays "
+                f"WHERE {where} AND album != '' GROUP BY LOWER(album) ORDER BY plays DESC, secs DESC LIMIT 50", params,
+            ).fetchall()
+    years: dict[str, int] = {}
+    for month, count in months.items():
+        years[month[:4]] = years.get(month[:4], 0) + count
+    loved = loved_among([r["norm_key"] for r in songs] + ([params[0]] if kind == "song" else []))
+    return {
+        "kind": kind, "artist": newest["artist"], "album": newest["album"] if kind != "artist" else "", "track": newest["track"] if kind == "song" else "",
+        "artwork": head["artwork"] or "", "plays": int(head["plays"]), "minutes": round((head["secs"] or 0) / 60), "duration": int(head["duration"] or 0),
+        "first": int(head["first"]), "last": int(head["last"]), "rank": int(rank) + 1, "song_count": int(head["songs"]), "album_count": int(head["albums"]),
+        "loved": kind == "song" and params[0] in loved, "years": years,
+        "months": months, "recent": [dict(r) for r in recent],
+        "songs": [_chart_row("song", r, loved) for r in songs], "albums": [_chart_row("album", r, loved) for r in albums],
+    }
+
+
+def loved_among(keys: list[str]) -> set[str]:
+    found: set[str] = set()
+    wanted = list(dict.fromkeys(keys))
+    with connect_db() as conn:
+        for i in range(0, len(wanted), 400):
+            part = wanted[i : i + 400]
+            found.update(r[0] for r in conn.execute(f"SELECT norm_key FROM loved_songs WHERE norm_key IN ({','.join('?' * len(part))})", part))
+    return found
+
+
+def set_loved(artist: str, track: str, on: bool, album: str = "", artwork: str = "") -> bool:
+    key = songkeys.song_key(artist, track)
+    with connect_db() as conn:
+        if not on:
+            return conn.execute("DELETE FROM loved_songs WHERE norm_key = ?", (key,)).rowcount > 0
+        known = conn.execute("SELECT album, artwork FROM plays WHERE norm_key = ? ORDER BY artwork = '', played_at DESC LIMIT 1", (key,)).fetchone()
+        return conn.execute(
+            "INSERT OR IGNORE INTO loved_songs (norm_key, track, artist, album, artwork, loved_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (key, track.strip()[:500], artist.strip()[:500], album or (known["album"] if known else ""), artwork or (known["artwork"] if known else ""), int(datetime.now().timestamp())),
+        ).rowcount > 0
+
+
+def loved_songs(query: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    like = f"%{(query or '').strip()}%"
+    with connect_db() as conn:
+        total = conn.execute("SELECT COUNT(*) FROM loved_songs WHERE track || ' ' || artist || ' ' || track LIKE ?", (like,)).fetchone()[0]
+        rows = conn.execute(
+            "SELECT l.*, (SELECT COUNT(*) FROM plays p WHERE p.norm_key = l.norm_key) AS plays FROM loved_songs l "
+            "WHERE track || ' ' || artist || ' ' || track LIKE ? ORDER BY loved_at DESC, norm_key LIMIT ? OFFSET ?", (like, int(limit), int(offset)),
+        ).fetchall()
+    return {"total": int(total), "items": [{**{k: v for k, v in dict(r).items() if k != "norm_key"}, "loved": True} for r in rows]}
 
 
 def artist_key(name: str) -> str:

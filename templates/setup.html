@@ -117,11 +117,12 @@ const STEPS = ['listen', 'connect', 'send', 'discord', 'done'];
 const SOURCES = [
   { id: 'apple_music', name: 'Apple Music', desc: 'iPhone, Mac, HomePod, any device', color: '#FA2D48', letter: '' },
   { id: 'ytmusic', name: 'YouTube Music', desc: 'Phone, TV, speakers, any device', color: '#FF0033', letter: 'YT' },
+  { id: 'spotify', name: 'Spotify', desc: 'What you play in the Spotify app', color: '#1DB954', letter: 'S' },
   { id: 'plex', name: 'Plex & Plexamp', desc: 'Your Plex server', color: '#E5A00D', letter: 'P' },
   { id: 'jellyfin', name: 'Jellyfin', desc: 'Your Jellyfin server', color: '#7B5FE0', letter: 'J' },
   { id: 'subsonic', name: 'Navidrome', desc: 'Or any Subsonic server', color: '#0084FF', letter: 'N' },
   { id: 'apps', name: 'Other Apps', desc: 'Pano Scrobbler, Finale, Marvis, foobar2000…', color: '#636366', letter: '♪' },
-  { id: 'browser', name: 'Web Browser', desc: 'SoundCloud, TIDAL, Deezer, Spotify…', color: '#30B0C7', letter: 'W' },
+  { id: 'browser', name: 'Web Browser', desc: 'SoundCloud, TIDAL, Deezer…', color: '#30B0C7', letter: 'W' },
   { id: 'lastfm', name: 'Last.fm', desc: 'Needs Last.fm Pro. ListenBrainz is free.', color: '#D51007', letter: 'fm' },
   { id: 'listenbrainz', name: 'ListenBrainz', desc: 'Copy what you already send there. Free.', color: '#353070', letter: 'LB' },
 ];
@@ -205,6 +206,19 @@ function connectCard(s) {
       + field('subsonic_user', 'Username', { value: v.subsonic_user })
       + field('subsonic_password', 'Password', { type: 'password', placeholder: ok ? 'Saved' : '' })
       + testBtn('subsonic');
+  } else if (s.id === 'spotify') {
+    const sp = state.spotify_listen || {};
+    const steps = `<ol class="pl-5 list-decimal space-y-1.5">
+        <li>Open <a class="text-accent" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify's developer page</a> and create an app. Pick any name.</li>
+        <li>Under <b class="text-ink">Redirect URIs</b>, add the address below. Tick <b class="text-ink">Web API</b> and save.</li>
+        <li>Under <b class="text-ink">User Management</b>, add the email of each Spotify account that will use it.</li>
+        <li>Copy the <b class="text-ink">Client ID</b> and paste it here.</li>
+      </ol>`;
+    body = `<div class="row text-[14px] text-ink-2"><div class="space-y-3 w-full">
+        ${sp.shared_app ? '<p>This server already has a Spotify app. Ask its admin to add your Spotify email to it, then sign in.</p>' : `<p>You make a free Spotify app once. Its owner needs Spotify Premium, and up to five people can share it, including free accounts.</p>${steps}`}
+        <p class="text-[13px]">If Spotify already sends your plays to Last.fm or ListenBrainz, turn that off there, or leave Nowheard's sending off, so nothing counts twice.</p></div></div>`
+      + (sp.shared_app ? '' : copyRow('Redirect', sp.back) + field('sp_client_id', 'Client ID', { placeholder: sp.has_app ? 'Saved' : '32 letters and numbers', mono: true }))
+      + `<div class="row justify-end gap-3"><span id="msg-spotify" class="flex-1 text-[13px] text-ink-2">${ok && sp.account ? 'Signed in as ' + esc(sp.account) : ''}</span><button type="button" class="btn-accent" id="spotify-connect">${ok ? 'Reconnect' : 'Sign In'}</button></div>`;
   } else if (s.id === 'ytmusic') {
     body = `<div class="row text-[14px] text-ink-2"><div class="space-y-3 w-full">
         <p>YouTube Music has no sign-in for other apps, so you copy yours from a computer browser. Watch history has to be on in your Google account.</p>
@@ -219,7 +233,9 @@ function connectCard(s) {
       + testBtn('ytmusic');
   } else if (s.id === 'apps') {
     body = `<div class="row text-[14px] text-ink-2"><span>In your app's scrobbling settings, choose <b class="text-ink">ListenBrainz</b> (or "custom server") and enter:</span></div>`
-      + copyRow('URL', ep.url) + copyRow('Token', ep.token);
+      + copyRow('URL', ep.url) + copyRow('Token', ep.token)
+      + `<div class="row text-[14px] text-ink-2"><span>If your app only has <b class="text-ink">Last.fm</b>, <b class="text-ink">GNU FM</b>, or <b class="text-ink">Libre.fm</b> with its own server address, enter:</span></div>`
+      + copyRow('Address', ep.url + '/2.0/') + copyRow('Username', ep.username) + copyRow('Password', ep.token);
   } else if (s.id === 'browser') {
     body = `<div class="row text-[14px] text-ink-2"><span>Install <a class="text-accent" href="https://web-scrobbler.com" target="_blank" rel="noopener">Web Scrobbler</a>, open its settings → Webhook, and add:</span></div>`
       + copyRow('URL', `${ep.url}/api/webhook/webscrobbler?token=${ep.token}`);
@@ -244,6 +260,15 @@ function renderConnect() {
   if (appleBtn) appleBtn.addEventListener('click', () => {
     const base = (state.values.apple_auth_server || 'https://nowheard.pages.dev').replace(/\/+$/, '');
     location.href = `${base}/connect?return=${encodeURIComponent(location.origin + '/setup')}`;
+  });
+  const spotifyBtn = $('spotify-connect');
+  if (spotifyBtn) spotifyBtn.addEventListener('click', async () => {
+    spotifyBtn.disabled = true;
+    const typed = $('sp_client_id') ? $('sp_client_id').value.trim() : '';
+    const d = await json('/api/spotify/connect', { method: 'POST', body: { client_id: typed } }).catch(() => ({}));
+    if (d.ok) { location.href = d.url; return; }
+    spotifyBtn.disabled = false;
+    setMsg('msg-spotify', d.error || 'Something went wrong. Try again.', false);
   });
   $('connect-cards').querySelectorAll('[data-test]').forEach((b) => b.addEventListener('click', () => testSource(b.dataset.test, b)));
 }
@@ -420,7 +445,7 @@ $('dc-test').addEventListener('click', async () => {
 });
 
 function renderDone() {
-  const names = { apple_music: 'Apple Music', plex: 'Plex', jellyfin: 'Jellyfin', subsonic: 'Navidrome', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', maloja: 'Maloja', spotify: 'Spotify Mirror' };
+  const names = { apple_music: 'Apple Music', ytmusic: 'YouTube Music', plex: 'Plex', jellyfin: 'Jellyfin', subsonic: 'Navidrome', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', maloja: 'Maloja', spotify: 'Spotify Mirror' };
   const rows = [];
   Object.entries(state.sources).filter(([, on]) => on).forEach(([k]) => rows.push(['Listening on', names[k] || k]));
   if (picked.has('apps')) rows.push(['Listening on', 'Other apps']);
@@ -484,6 +509,8 @@ async function refreshState() { state = await json('/api/setup/state'); return s
   await refreshState();
   if (!picked.size) Object.entries(state.sources).forEach(([k, on]) => { if (on) picked.add(k); });
   const qs = new URLSearchParams(location.search);
+  if (qs.get('spotify')) { picked.add('spotify'); toast('Spotify connected. Your next song will be the first scrobble.'); }
+  if (qs.get('spotify_problem')) { picked.add('spotify'); setTimeout(() => setMsg('msg-spotify', qs.get('spotify_problem'), false), 0); }
   if (qs.get('lastfm_connected')) toast('Last.fm connected');
   if (qs.get('lastfm_error')) toast(qs.get('lastfm_error'), false);
   show(step);

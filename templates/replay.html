@@ -137,26 +137,26 @@ function render(d) {
   if (empty) return;
 
   $('artists').innerHTML = d.top_artists.slice(0, 10).map((a, i) => `
-    <a href="/scrobbles?q=${encodeURIComponent(a.artist)}" class="group text-center">
+    <a href="${esc(NH.musicLink('artist', a))}" class="group text-center">
       <img src="${esc(NH.artistArt(a))}" alt="" loading="lazy" class="artwork !rounded-full w-full aspect-square object-cover group-hover:opacity-90 transition-opacity">
       <p class="mt-2 font-semibold text-[14px] truncate">${i + 1}. ${esc(a.artist)}</p>
       <p class="text-[12px] text-ink-2 tabular">${number(a.minutes)} min</p>
     </a>`).join('');
 
   $('songs').innerHTML = d.top_tracks.slice(0, 10).map((t, i) => `
-    <li class="row">
+    <li><a href="${esc(NH.musicLink('song', t))}" class="row">
       <span class="w-6 text-right font-bold text-ink-3 tabular">${i + 1}</span>
       <img src="${esc(art(t))}" alt="" loading="lazy" class="artwork w-11 h-11 rounded-[6px]">
       <span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(t.track)}</span><span class="block text-[13px] text-ink-2 truncate">${esc(t.artist)}</span></span>
       <span class="text-[13px] text-ink-3 tabular shrink-0">${number(t.plays)} plays</span>
-    </li>`).join('');
+    </a></li>`).join('');
 
   $('albums').innerHTML = d.top_albums.slice(0, 6).map((a) => `
-    <div>
+    <a href="${esc(NH.musicLink('album', a))}" class="block min-w-0">
       <img src="${esc(art({ artwork: a.artwork, artist: a.artist, track: a.album }))}" alt="" loading="lazy" class="artwork w-full aspect-square">
       <p class="mt-2 font-medium text-[14px] truncate">${esc(a.album)}</p>
       <p class="text-[13px] text-ink-2 truncate">${esc(a.artist)}</p>
-    </div>`).join('') || '<p class="text-ink-2 text-[14px]">No album info yet.</p>';
+    </a>`).join('') || '<p class="text-ink-2 text-[14px]">No album info yet.</p>';
 
   const maxH = Math.max(1, ...d.by_hour);
   const peak = d.by_hour.indexOf(Math.max(...d.by_hour));

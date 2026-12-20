@@ -210,7 +210,7 @@ def _targets(source_base: str, cfg: dict[str, str]) -> list[str]:
 
 
 def _enqueue_spotify(item: sources.SourceTrack, cfg: dict[str, str], recent_window: int) -> bool:
-    if cfg.get("client_spotify_enabled", "1") == "0" or not cfg.get("spotify_sp_dc"):
+    if _source_base(item) == "spotify" or cfg.get("client_spotify_enabled", "1") == "0" or not cfg.get("spotify_sp_dc"):
         return False
     if recent_window > 0 and storage.recently_enqueued(item.track, item.artist, recent_window):
         return False

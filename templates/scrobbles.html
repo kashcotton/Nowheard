@@ -45,6 +45,7 @@
       <label class="row"><span class="w-16 shrink-0 text-ink-2">Played</span><input id="edit-time" type="datetime-local" step="1" class="flex-1 min-w-0 bg-transparent outline-none"></label>
     </div>
     <p id="edit-error" class="hidden mt-2 px-4 text-[13px] font-medium text-red" role="alert"></p>
+    <div id="edit-links" class="flex flex-wrap gap-2 mt-4"></div>
     <p class="group-header mt-5">Delivered To</p>
     <div id="edit-clients" class="list !shadow-none bg-fill"></div>
     <p class="group-footer">Edits change your history here. Last.fm and ListenBrainz don't allow editing past scrobbles, so use Resend to send a corrected copy.</p>
@@ -168,6 +169,7 @@ function openEdit(it) {
   $('edit-time').value = toLocalInput(it.played_at);
   $('edit-source').textContent = 'From ' + sourceName(it.source);
   $('edit-when').textContent = new Date(it.played_at * 1000).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' });
+  $('edit-links').innerHTML = [['song', 'Song'], ['artist', 'Artist'], ...(it.album ? [['album', 'Album']] : [])].map(([k, label]) => `<a class="btn-secondary !text-[13px]" href="${esc(NH.musicLink(k, it))}">${label} Page</a>`).join('');
   const names = Array.from(new Set(Object.keys(it.clients || {}).concat(enabledClients)));
   $('edit-clients').innerHTML = names.length ? names.map((c) => {
     const st = (it.clients || {})[c];

@@ -46,6 +46,17 @@
       </div>
     </div>
 
+    <div class="rounded-xl bg-fill border border-sep/[0.08] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <span class="text-sm font-semibold text-ink">Spotify</span>
+        <p id="spState" class="text-xs text-ink-2 mt-0.5"></p>
+      </div>
+      <div class="flex items-center gap-4">
+        <a href="/setup" id="spConnect" class="btn-secondary text-xs">Connect</a>
+        <label class="flex items-center gap-2 text-xs text-ink-2 cursor-pointer"><input id="spEnabled" type="checkbox" class="accent-accent" onchange="toggleSpotify(this.checked)"> On</label>
+      </div>
+    </div>
+
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div class="rounded-xl bg-fill border border-sep/[0.08] p-4 space-y-3">
         <div class="flex items-center justify-between">
@@ -337,6 +348,12 @@ async function toggleYouTube(on) {
   loadOverview();
 }
 
+async function toggleSpotify(on) {
+  const d = await NH.json('/api/spotify/listening', { method: 'POST', body: { on } });
+  showToast(d.ok ? (on ? 'Spotify scrobbling is on.' : 'Spotify scrobbling is off.') : d.error, d.ok);
+  loadOverview();
+}
+
 async function loadOverview() {
   const res = await fetch('/api/pipeline/overview');
   const d = await res.json();
@@ -394,6 +411,11 @@ async function loadOverview() {
     [...note.parentElement.children].forEach((el) => { if (el !== note) el.classList.toggle('hidden', shared && !el.querySelector('span')); });
     document.getElementById(kind + 'Enabled').disabled = shared;
   });
+  const sp = d.sources.find((s) => s.id === 'spotify') || {};
+  document.getElementById('spEnabled').checked = !!(sp.configured && sp.enabled);
+  document.getElementById('spEnabled').disabled = !sp.configured;
+  document.getElementById('spConnect').textContent = sp.configured ? 'Reconnect' : 'Connect';
+  document.getElementById('spState').textContent = sp.note || (!sp.configured ? 'Scrobbles what you play in the Spotify app.' : sp.enabled ? 'Scrobbling what you play in the Spotify app.' : 'Connected, but not scrobbling.');
   const yt = d.sources.find((s) => s.id === 'ytmusic') || {};
   document.getElementById('ytEnabled').checked = !!(yt.configured && yt.enabled);
   document.getElementById('ytEnabled').disabled = !yt.configured;

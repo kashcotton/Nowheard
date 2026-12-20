@@ -231,12 +231,13 @@
             <p class="group-header">Where you listen</p>
             <ul class="list">
               <li class="row"><span class="w-2 h-2 rounded-full bg-[#FA2D48]"></span><span class="flex-1">Apple Music</span><span class="text-[13px] text-ink-3">iPhone, Mac, HomePod, any device</span></li>
+              <li class="row"><span class="w-2 h-2 rounded-full bg-[#1DB954]"></span><span class="flex-1">Spotify</span><span class="text-[13px] text-ink-3">phone, computer, speakers, any device</span></li>
               <li class="row"><span class="w-2 h-2 rounded-full bg-[#FF0033]"></span><span class="flex-1">YouTube Music</span><span class="text-[13px] text-ink-3">phone, TV, speakers, any device</span></li>
               <li class="row"><span class="w-2 h-2 rounded-full bg-[#E5A00D]"></span><span class="flex-1">Plex &amp; Plexamp</span></li>
               <li class="row"><span class="w-2 h-2 rounded-full bg-[#7B5FE0]"></span><span class="flex-1">Jellyfin</span></li>
               <li class="row"><span class="w-2 h-2 rounded-full bg-[#0084FF]"></span><span class="flex-1">Navidrome &amp; Subsonic</span></li>
               <li class="row"><span class="w-2 h-2 rounded-full bg-[#30B0C7]"></span><span class="flex-1">Your browser</span><span class="text-[13px] text-ink-3">SoundCloud, TIDAL, Deezer…</span></li>
-              <li class="row"><span class="w-2 h-2 rounded-full bg-[#636366]"></span><span class="flex-1">Any ListenBrainz app</span><span class="text-[13px] text-ink-3">Pano Scrobbler, Finale, Marvis…</span></li>
+              <li class="row"><span class="w-2 h-2 rounded-full bg-[#636366]"></span><span class="flex-1">Last.fm &amp; ListenBrainz apps</span><span class="text-[13px] text-ink-3">Pano Scrobbler, Finale, Marvis…</span></li>
               <li class="row"><span class="w-2 h-2 rounded-full bg-[#D51007]"></span><span class="flex-1">Last.fm &amp; ListenBrainz</span><span class="text-[13px] text-ink-3">copy what's already there</span></li>
             </ul>
           </div>
@@ -325,6 +326,14 @@ docker compose up -d --build</pre>
           <details class="group">
             <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">Does it run on a Raspberry Pi?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
             <p class="px-4 pb-4 text-ink-2 leading-relaxed">Yes. Images are built for arm64 and amd64, so a Raspberry Pi 4 or 5, a NAS, or any small server works. Give it 1 GB of RAM if you use Spotify mirroring.</p>
+          </details>
+          <details class="group">
+            <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">Do I need Last.fm or ListenBrainz?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
+            <p class="px-4 pb-4 text-ink-2 leading-relaxed">No. Nowheard keeps your history, charts, loved songs, and Replay by itself. Last.fm, ListenBrainz, and Maloja are optional places to send your plays.</p>
+          </details>
+          <details class="group">
+            <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">Can it scrobble Spotify directly?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>
+            <p class="px-4 pb-4 text-ink-2 leading-relaxed">Yes, from any device. Spotify asks someone with Premium to make a free Spotify app once, and up to five people can share it, including people on Spotify Free. The Setup Guide walks you through it. If nobody has Premium, you can still bring Spotify plays in through ListenBrainz or an export file.</p>
           </details>
           <details class="group">
             <summary class="row cursor-pointer list-none"><span class="flex-1 font-medium">Does YouTube Music work on my phone?</span><span class="chevron transition-transform group-open:rotate-90"></span></summary>

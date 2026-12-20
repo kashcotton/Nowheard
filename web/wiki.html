@@ -69,6 +69,8 @@
         <a href="#discord" class="toc-link">Discord Rich Presence</a>
         <a href="#badge-api" class="toc-link">Live Badge &amp; REST API</a>
         <a href="#library" class="toc-link">Unified Library &amp; Playlists</a>
+        <a href="#spotify" class="toc-link">Scrobble Spotify</a>
+        <a href="#lastfm-apps" class="toc-link">Last.fm Apps</a>
         <a href="#youtube-music" class="toc-link">Connect YouTube Music</a>
         <a href="#transfer" class="toc-link">Transfer Playlists</a>
         <a href="#lastfm-export" class="toc-link">Export Last.fm</a>
@@ -415,6 +417,35 @@ environment:
         <p class="text-xs text-ink-2 leading-relaxed">
           <strong class="text-ink">Moving your history (<code class="text-ink">/move</code>):</strong> Import from Last.fm, Spotify, ListenBrainz, another Nowheard server, or any CSV. You see a preview before anything is added, duplicates are skipped, and any import can be undone. Export every scrobble as CSV, JSON, or ListenBrainz format.
         </p>
+      </section>
+
+      <section id="spotify" class="wiki-section surface p-6 sm:p-8 space-y-5">
+        <h2 class="large-title">Scrobble Spotify</h2>
+        <p class="text-sm text-ink-2 leading-relaxed">Scrobbles what you play in the Spotify app on any device. You don't need Last.fm or ListenBrainz.</p>
+        <ol class="list-decimal pl-5 space-y-1.5 text-sm text-ink-2 leading-relaxed">
+          <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" class="text-accent hover:underline">Spotify's developer page</a> with a Premium account and create an app.</li>
+          <li>Under <strong class="text-ink">Redirect URIs</strong>, add the address shown in Nowheard's <strong class="text-ink">Setup Guide</strong>. Tick <strong class="text-ink">Web API</strong> and save.</li>
+          <li>Under <strong class="text-ink">User Management</strong>, add the email of each Spotify account that will use it. Free accounts are fine, up to five in total.</li>
+          <li>Copy the <strong class="text-ink">Client ID</strong> into <strong class="text-ink">Setup Guide</strong>, under Spotify, and press <strong class="text-ink">Sign In</strong>.</li>
+        </ol>
+        <ul class="list-disc pl-5 space-y-1.5 text-sm text-ink-2 leading-relaxed">
+          <li>Everyone on the server can share one Client ID. Each person signs in with their own Spotify account.</li>
+          <li>Skipped songs and anything played before connecting are left out. Plays missed while the server was off are filled in when Spotify still has them, up to your last 50 songs.</li>
+          <li>If your server has no https address, Spotify sends you to <code class="text-ink">nowheard.pages.dev/spotify</code> first. It shows your server's address and takes you back when you press <strong class="text-ink">Continue</strong>. It doesn't save anything.</li>
+          <li>If Spotify already sends plays to your Last.fm or ListenBrainz account, turn that off there, or don't send to the same account from Nowheard.</li>
+        </ul>
+      </section>
+
+      <section id="lastfm-apps" class="wiki-section surface p-6 sm:p-8 space-y-5">
+        <h2 class="large-title">Use Apps Made for Last.fm</h2>
+        <p class="text-sm text-ink-2 leading-relaxed">Any app that lets you enter its own Last.fm, GNU FM, or Libre.fm address can send plays to Nowheard.</p>
+        <ul class="list-disc pl-5 space-y-1.5 text-sm text-ink-2 leading-relaxed">
+          <li><strong class="text-ink">Address</strong>: <code class="text-ink">https://your-nowheard-url/2.0/</code></li>
+          <li><strong class="text-ink">Username</strong>: your Nowheard username</li>
+          <li><strong class="text-ink">Password</strong>: your token from <strong class="text-ink">Setup Guide</strong>, under Other Apps</li>
+          <li><strong class="text-ink">API key and secret</strong>: anything, if the app asks</li>
+        </ul>
+        <p class="text-sm text-ink-2 leading-relaxed">Some phone apps only accept https addresses. If your app offers ListenBrainz with a custom address, that works just as well.</p>
       </section>
 
       <section id="youtube-music" class="wiki-section surface p-6 sm:p-8 space-y-5">

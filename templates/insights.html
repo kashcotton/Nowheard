@@ -24,8 +24,8 @@
       <div class="card p-4"><p class="text-[13px] text-ink-2">Day streak</p><p id="m-streak" class="text-[28px] leading-tight font-bold mt-1">–</p></div>
     </div>
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-      <div><h2 class="title-2 mb-3">Top Artists</h2><div id="top-artists" class="list"></div></div>
-      <div><h2 class="title-2 mb-3">Top Songs</h2><div id="top-tracks" class="list"></div></div>
+      <div><div class="flex items-baseline justify-between mb-3"><h2 class="title-2">Top Artists</h2><a class="btn-plain text-[15px]" href="/charts?show=artist">See All</a></div><div id="top-artists" class="list"></div></div>
+      <div><div class="flex items-baseline justify-between mb-3"><h2 class="title-2">Top Songs</h2><a class="btn-plain text-[15px]" href="/charts?show=song">See All</a></div><div id="top-tracks" class="list"></div></div>
     </div>
     <p id="rate" class="group-footer hidden"></p>
   </section>
@@ -121,7 +121,7 @@ $('conv-copy').addEventListener('click', async () => {
 let days = 30;
 
 const bar = (n, max) => `<div class="h-1.5 bg-fill-2 rounded-full overflow-hidden"><div class="h-full bg-accent rounded-full" style="width:${Math.max(4, Math.round((n / max) * 100))}%"></div></div>`;
-const entry = (picture, title, sub, n, max) => `<div class="row">${picture}<div class="flex-1 min-w-0 space-y-1.5"><div class="flex items-baseline justify-between gap-3"><span class="min-w-0 truncate"><span class="font-medium">${NH.esc(title)}</span>${sub ? ` <span class="text-[13px] text-ink-2">${NH.esc(sub)}</span>` : ''}</span><span class="text-[13px] text-ink-2 tabular shrink-0">${NH.number(n)}</span></div>${bar(n, max)}</div></div>`;
+const entry = (picture, title, sub, n, max, href) => `<a href="${NH.esc(href)}" class="row">${picture}<div class="flex-1 min-w-0 space-y-1.5"><div class="flex items-baseline justify-between gap-3"><span class="min-w-0 truncate"><span class="font-medium">${NH.esc(title)}</span>${sub ? ` <span class="text-[13px] text-ink-2">${NH.esc(sub)}</span>` : ''}</span><span class="text-[13px] text-ink-2 tabular shrink-0">${NH.number(n)}</span></div>${bar(n, max)}</div></a>`;
 const empty = '<p class="px-4 py-8 text-center text-[15px] text-ink-2">Nothing played in this period yet.</p>';
 
 async function loadInsights() {
@@ -134,8 +134,8 @@ async function loadInsights() {
   $('m-streak').textContent = NH.number(d.streak_days);
   const artists = d.top_artists || [];
   const tracks = d.top_tracks || [];
-  $('top-artists').innerHTML = artists.map((a) => entry(`<img src="${escapeHtml(NH.artistArt(a))}" alt="" loading="lazy" class="w-11 h-11 rounded-full object-cover bg-fill shrink-0">`, a.artist, '', a.plays, artists[0].plays)).join('') || empty;
-  $('top-tracks').innerHTML = tracks.map((t) => entry(`<img src="${escapeHtml(NH.art(t))}" alt="" loading="lazy" class="w-11 h-11 rounded-[8px] object-cover bg-fill shrink-0">`, t.track, t.artist, t.plays, tracks[0].plays)).join('') || empty;
+  $('top-artists').innerHTML = artists.map((a) => entry(`<img src="${escapeHtml(NH.artistArt(a))}" alt="" loading="lazy" class="w-11 h-11 rounded-full object-cover bg-fill shrink-0">`, a.artist, '', a.plays, artists[0].plays, NH.musicLink('artist', a))).join('') || empty;
+  $('top-tracks').innerHTML = tracks.map((t) => entry(`<img src="${escapeHtml(NH.art(t))}" alt="" loading="lazy" class="w-11 h-11 rounded-[8px] object-cover bg-fill shrink-0">`, t.track, t.artist, t.plays, tracks[0].plays, NH.musicLink('song', t))).join('') || empty;
   $('rate').classList.toggle('hidden', d.match_rate == null);
   $('rate').textContent = `${d.match_rate}% of songs were found on Spotify in this period.`;
 }

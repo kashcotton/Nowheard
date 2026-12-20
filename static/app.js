@@ -84,5 +84,30 @@
     return '/api/artist-image?' + q.toString();
   };
 
-  window.NH = { esc, sourceName, art, artistArt, clock, ago, number, json, toast, ask };
+  const musicLink = (kind, item) => {
+    const q = new URLSearchParams({ artist: item.artist || '' });
+    if (kind !== 'artist') q.set('name', (kind === 'album' ? item.album : item.track) || '');
+    return `/music/${kind}?` + q.toString();
+  };
+
+  const heart = (item, extra = '') => `<button type="button" class="heart ${extra}" data-love aria-pressed="${!!item.loved}" aria-label="Love ${esc(item.track)}" data-artist="${esc(item.artist)}" data-track="${esc(item.track)}" data-album="${esc(item.album || '')}" data-artwork="${esc(item.artwork || '')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2S3.8 15.4 3.8 9.4A4.5 4.5 0 0112 6.9a4.5 4.5 0 018.2 2.5c0 6-8.2 10.8-8.2 10.8z"/></svg></button>`;
+
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-love]');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', String(on));
+    const { artist, track, album, artwork } = b.dataset;
+    const d = await json('/api/love', { method: 'POST', body: { artist, track, album, artwork, on } }).catch(() => ({}));
+    if (!d.ok) {
+      b.setAttribute('aria-pressed', String(!on));
+      toast('Couldn’t save that. Try again.', false);
+      return;
+    }
+    document.dispatchEvent(new CustomEvent('nh:love', { detail: { artist, track, on } }));
+  }, true);
+
+  window.NH = { esc, sourceName, art, artistArt, clock, ago, number, json, toast, ask, musicLink, heart };
 })();

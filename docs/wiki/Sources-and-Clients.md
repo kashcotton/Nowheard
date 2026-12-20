@@ -23,6 +23,30 @@ Configure under **Pipeline → Media Servers & Clients**:
 ### Navidrome / Subsonic
 Works with Navidrome, Airsonic, Gonic, Ampache, and any Subsonic API 1.16.1 server using salted MD5 authentication (`getNowPlaying.view`). Enter URL, username, and password in **Pipeline**.
 
+### Spotify
+1. Open [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) with a Spotify Premium account and create an app.
+2. Under **Redirect URIs**, add the address shown in Nowheard's **Setup Guide**. Tick **Web API** and save.
+3. Under **User Management**, add the email of each Spotify account that will use it. Free accounts are fine, up to five in total.
+4. Copy the **Client ID** into Nowheard's **Setup Guide → Spotify** and press **Sign In**.
+
+Everyone on the server can use the same Client ID once an admin has saved it, and each person signs in with their own Spotify account. Nothing played before connecting is scrobbled. Podcasts, private sessions, and local files may not appear, because Spotify doesn't always share them.
+
+If your server has no https address, Spotify sends you to `nowheard.pages.dev/spotify` first. That page shows your server's address and takes you back when you press **Continue**. It doesn't save anything.
+
+If Spotify is already connected to your Last.fm or ListenBrainz account, turn that off there, or don't send to the same account from Nowheard, so plays aren't counted twice.
+
+### Apps Made for Last.fm
+Use these in any app that lets you enter its own Last.fm, GNU FM, or Libre.fm address. If the app offers ListenBrainz with a custom address, use that instead; both work.
+
+| Setting | Value |
+| :--- | :--- |
+| Address | `https://your-nowheard-url/2.0/` |
+| Username | Your Nowheard username |
+| Password | Your token from **Setup Guide → Other Apps** (your Nowheard password also works in newer apps) |
+| API key and secret | Anything, if the app asks |
+
+Some phone apps only accept `https` addresses. Apps that ask for a sign-in page can use `https://your-nowheard-url/api/auth/`, and older ones can use `https://your-nowheard-url/?hs=true`.
+
 ### WebScrobbler (300+ Web Players)
 Copy `/api/webhook/webscrobbler?token=...` from **Pipeline** into the WebScrobbler browser extension's Webhook settings to capture plays from YouTube, SoundCloud, Bandcamp, Tidal Web, Deezer, Mixcloud, and more.
 

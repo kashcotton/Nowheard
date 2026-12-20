@@ -927,6 +927,13 @@ class LastFmClient:
             r.raise_for_status()
         return body
 
+    def love(self, cfg: dict[str, str], artist: str, track: str, on: bool) -> None:
+        body = self._signed_post(cfg["lastfm_api_secret"], {
+            "method": "track.love" if on else "track.unlove", "api_key": cfg["lastfm_api_key"], "sk": cfg["lastfm_session_key"], "artist": artist, "track": track,
+        })
+        if "error" in body:
+            raise RuntimeError(body.get("message") or "Last.fm didn't accept that.")
+
     def update_now_playing(
         self,
         api_key: str,

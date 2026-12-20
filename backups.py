@@ -24,6 +24,7 @@ MIN_PASSWORD = 8
 SERVICES = (
     ("apple_", "Apple Music"),
     ("spotify_", "Spotify"),
+    ("ytmusic_", "YouTube Music"),
     ("lastfm_", "Last.fm"),
     ("listenbrainz_", "ListenBrainz"),
     ("plex_", "Plex"),

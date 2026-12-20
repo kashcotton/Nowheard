@@ -37,6 +37,7 @@
           <div class="mt-4 flex flex-wrap items-center gap-2">
             <span id="np-source" class="badge hidden"></span>
             <span id="np-discord" class="badge hidden"></span>
+            <span id="np-love"></span>
           </div>
         </div>
       </div>
@@ -130,6 +131,8 @@ function renderNowPlaying() {
   $('np-source').classList.toggle('hidden', !has);
   if (!has) {
     $('np-kicker').textContent = 'Not Playing';
+    $('np-love').innerHTML = '';
+    $('np-love').dataset.song = '';
     $('np-track').textContent = 'Nothing right now';
     $('np-artist').textContent = 'Play something and it shows up here instantly.';
     return;
@@ -142,7 +145,12 @@ function renderNowPlaying() {
     $('np-art').alt = `${l.album || l.track} artwork`;
   }
   $('np-kicker').textContent = l.playing === false ? 'Paused' : 'Now Playing';
-  $('np-track').textContent = l.track;
+  $('np-track').innerHTML = `<a href="${esc(NH.musicLink('song', l))}">${esc(l.track)}</a>`;
+  const song = JSON.stringify([l.artist, l.track, !!l.loved]);
+  if ($('np-love').dataset.song !== song) {
+    $('np-love').dataset.song = song;
+    $('np-love').innerHTML = NH.heart(l);
+  }
   $('np-artist').textContent = l.album ? `${l.artist} — ${l.album}` : l.artist;
   $('np-source').textContent = sourceName(l.source);
   const elapsed = Math.max(0, (l.elapsed || 0) + (l.playing === false ? 0 : (Date.now() - listeningAt) / 1000));
@@ -200,7 +208,7 @@ function renderRecent(items) {
     return;
   }
   el.innerHTML = items.map((it) => `
-    <a href="/scrobbles?q=${encodeURIComponent(it.track)}" class="row">
+    <a href="${esc(NH.musicLink('song', it))}" class="row">
       <img src="${esc(art(it))}" alt="" loading="lazy" class="artwork w-11 h-11 rounded-[6px]">
       <div class="flex-1 min-w-0">
         <p class="font-medium truncate">${esc(it.track)}</p>

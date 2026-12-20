@@ -41,6 +41,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import discord_rpc
 import backups
 import importer
+import lastfmapi
 import people
 import services
 import transfer
@@ -48,6 +49,7 @@ import pipeline
 import security
 import sources
 import spotify_worker
+import spotlisten
 import storage
 import ytlisten
 
@@ -147,6 +149,7 @@ def _new_player() -> spotify_worker.SpotifyPlayer:
 _spotify_player = people.each(_new_player)
 transfer.setup(lambda: services.build(_spotify_player._get_current_object(), _apple_client._get_current_object()))
 _ytmusic_listener = people.each(lambda: ytlisten.Listener(transfer.service("ytmusic")))
+_spotify_listener = people.each(spotlisten.Listener)
 _play_tracker = people.each(pipeline.PlayTracker)
 
 
@@ -168,6 +171,8 @@ def _current_listening() -> Optional[dict]:
         }
     if cur is not None and st.get("spotify_uri") and (st.get("track") or "").lower() == (cur.get("track") or "").lower():
         cur["spotify_uri"] = st.get("spotify_uri")
+    if cur is not None:
+        cur["loved"] = bool(storage.loved_among([sources.normalize_scrobble_key(cur.get("artist") or "", cur.get("track") or "")]))
     return cur
 
 
@@ -270,7 +275,7 @@ def inject_security_context():
     }
 
 
-_TOKEN_INGEST_PATHS = frozenset({"/1/submit-listens", "/apis/listenbrainz/1/submit-listens"})
+_TOKEN_INGEST_PATHS = frozenset({"/1/submit-listens", "/apis/listenbrainz/1/submit-listens", *lastfmapi.PATHS})
 
 
 @app.before_request
@@ -465,8 +470,9 @@ def login():
         user = storage.authenticate_user(u, p)
         if user:
             _login_limiter.clear(client_ip)
+            after = str(session.get("after_login") or "")
             _start_session(user)
-            return redirect(url_for("index"))
+            return redirect(after if after.startswith(("/api/auth?", "/api/auth/?")) else url_for("index"))
         _login_limiter.record_failure(client_ip)
         error = "Incorrect username or password."
     code = request.args.get("code", "").strip() if first_run else ""
@@ -2192,6 +2198,90 @@ def lb_submit_listens():
     return jsonify({"status": "ok"})
 
 
+def _take_songs(songs: list[sources.SourceTrack], live: bool) -> list[dict]:
+    cfg = storage.get_all_config()
+    send = pipeline.now_playing if live else pipeline.scrobble
+    results = [send(st, cfg, _lastfm_client, _listenbrainz_client, _maloja_client) for st in songs]
+    _after_dispatch(results)
+    return results
+
+
+def _love(artist: str, track: str, on: bool, album: str = "", artwork: str = "") -> bool:
+    changed = storage.set_loved(artist, track, on, album, artwork)
+    cfg = storage.get_all_config()
+    if changed and storage.has_lastfm_scrobbler_configured(cfg) and (cfg.get("client_lastfm_enabled") == "1" or cfg.get("apple_to_lastfm") == "1"):
+        def tell() -> None:
+            try:
+                _lastfm_client.love(cfg, artist, track, on)
+            except Exception as exc:
+                log.warning("Couldn't update loved songs on Last.fm: %s", exc)
+
+        people.thread(tell, "love").start()
+    return changed
+
+
+app.register_blueprint(lastfmapi.build(lambda key: _let_in(key, "webhook_token"), lastfmapi.Methods(_take_songs, _love, _current_listening)))
+
+
+@app.route("/charts")
+@login_required
+def charts_page():
+    return render_template("charts.html", active_nav="charts")
+
+
+@app.route("/music/<kind>")
+@login_required
+def music_page(kind: str):
+    if kind not in ("artist", "album", "song"):
+        return _error_page(404, "Page Not Found", "There's nothing at this address.")
+    return render_template("music.html", active_nav="charts", kind=kind)
+
+
+CHART_DAYS = {"7d": 7, "30d": 30, "365d": 365}
+
+
+@app.route("/api/charts/<kind>")
+@login_required
+def api_charts(kind: str):
+    if kind not in ("artist", "album", "song", "loved"):
+        return jsonify({"ok": False, "error": "Not found."}), 404
+    args = request.args
+    limit = max(1, min(200, args.get("limit", 50, type=int)))
+    offset = max(0, args.get("offset", 0, type=int))
+    query = args.get("q", "")[:200]
+    if kind == "loved":
+        return jsonify(storage.loved_songs(query, limit, offset))
+    days = CHART_DAYS.get(args.get("range", ""), 0)
+    data = storage.chart(kind, int(time.time()) - days * 86400 if days else 0, query, limit, offset)
+    if kind == "artist":
+        _attach_artist_images(data["items"])
+    return jsonify(data)
+
+
+@app.route("/api/music/<kind>")
+@login_required
+def api_music(kind: str):
+    artist, name = request.args.get("artist", "").strip(), request.args.get("name", "").strip()
+    found = storage.music_item(kind, artist, name) if kind in ("artist", "album", "song") else None
+    if not found:
+        return jsonify({"ok": False, "error": "You haven't played this yet."}), 404
+    if kind == "artist":
+        _attach_artist_images([found])
+    return jsonify({"ok": True, "item": found})
+
+
+@app.route("/api/love", methods=["POST"])
+@login_required
+def api_love():
+    data = request.get_json(silent=True) or {}
+    artist, track = (str(data.get(k) or "").strip()[:500] for k in ("artist", "track"))
+    if not artist or not track:
+        return jsonify({"ok": False, "error": "Choose a song."}), 400
+    on = data.get("on") is not False
+    _love(artist, track, on, str(data.get("album") or "").strip()[:500], _safe_art_url(str(data.get("artwork") or "")))
+    return jsonify({"ok": True, "loved": on})
+
+
 @app.route("/api/scrobbles")
 @login_required
 def api_scrobbles():
@@ -2771,6 +2861,7 @@ def api_setup_state():
                 "jellyfin": storage.has_jellyfin_configured(cfg),
                 "subsonic": storage.has_subsonic_configured(cfg),
                 "ytmusic": storage.has_ytmusic_configured(cfg),
+                "spotify": storage.has_spotify_listen_configured(cfg),
             },
             "clients": {
                 "lastfm": storage.has_lastfm_scrobbler_configured(cfg) and cfg.get("client_lastfm_enabled") == "1",
@@ -2799,7 +2890,13 @@ def api_setup_state():
             },
             "health": health,
             "shared": _shared_state(),
-            "endpoint": {"url": base_url, "token": cfg.get("webhook_token", "")},
+            "spotify_listen": {
+                "back": _spotify_back(),
+                "account": storage.get_config("spotify_listen_account"),
+                "shared_app": not people.is_main() and not storage.own_value("spotify_client_id") and bool(cfg.get("spotify_client_id")),
+                "has_app": bool(cfg.get("spotify_client_id")),
+            },
+            "endpoint": {"url": base_url, "token": cfg.get("webhook_token", ""), "username": storage.username_here()},
             "lastfm_callback": f"{base_url}/api/lastfm/callback",
             "completed": storage.get_config("setup_completed") == "1",
         }
@@ -2830,6 +2927,64 @@ def api_setup_save():
                 _save_own(key, val)
         elif key in flags:
             _save_own(key, "1" if value in (True, "1", 1, "true", "on") else "0")
+    signal_restart()
+    return jsonify({"ok": True})
+
+
+def _spotify_back() -> str:
+    own = f"{request.host_url.rstrip('/')}/api/spotify/callback"
+    return own if request.is_secure or request.host.startswith(("127.0.0.1:", "[::1]:")) else spotlisten.RELAY
+
+
+@app.route("/api/spotify/connect", methods=["POST"])
+@login_required
+def api_spotify_connect():
+    client = str((request.get_json(silent=True) or {}).get("client_id") or "").strip()
+    if client and not re.fullmatch(r"[0-9a-f]{32}", client):
+        return jsonify({"ok": False, "error": "That doesn't look like a Client ID. It's 32 letters and numbers, from your Spotify app's settings."}), 400
+    if client and client != storage.get_config("spotify_client_id"):
+        _save_own("spotify_client_id", client)
+        storage.set_config("spotify_client_secret", "")
+    client = storage.get_config("spotify_client_id")
+    if not client:
+        return jsonify({"ok": False, "error": "Paste your Client ID first."}), 400
+    home = f"{request.host_url.rstrip('/')}/api/spotify/callback"
+    address, session["spotify"] = _spotify_listener.address(client, _spotify_back(), home)
+    return jsonify({"ok": True, "url": address})
+
+
+@app.route("/api/spotify/callback")
+@login_required
+def api_spotify_callback():
+    started = session.pop("spotify", None) or {}
+    if not started or not hmac.compare_digest(str(started.get("state")).encode(), request.args.get("state", "").encode()):
+        problem = "That sign-in was interrupted. Try again."
+    elif not request.args.get("code"):
+        problem = "Spotify sign-in was cancelled."
+    else:
+        try:
+            _spotify_listener.finish(request.args["code"], started)
+        except (spotlisten.Problem, requests.RequestException, KeyError, ValueError) as exc:
+            log.warning("Spotify sign-in failed: %s", exc)
+            problem = str(exc) if isinstance(exc, spotlisten.Problem) else "Couldn't reach Spotify. Try again."
+        else:
+            storage.set_token_health("spotify_listen", True, "Connected")
+            signal_restart()
+            return redirect(url_for("setup_page", spotify="connected") + "#connect")
+    return redirect(url_for("setup_page", spotify_problem=problem) + "#connect")
+
+
+@app.route("/api/spotify/listening", methods=["POST", "DELETE"])
+@login_required
+def api_spotify_listening():
+    if request.method == "DELETE":
+        _spotify_listener.sign_out()
+        signal_restart()
+        return jsonify({"ok": True})
+    on = (request.get_json(silent=True) or {}).get("on") is True
+    if on and not storage.get_config("spotify_listen_tokens"):
+        return jsonify({"ok": False, "error": "Connect Spotify in the Setup Guide first."}), 400
+    _spotify_listener.turn(on)
     signal_restart()
     return jsonify({"ok": True})
 
@@ -2876,6 +3031,7 @@ def api_pipeline_overview():
     base_url = request.host_url.rstrip("/")
     wh_tok = cfg.get("webhook_token", "")
     youtube_health = storage.get_token_health().get("ytmusic", {})
+    spotify_health = storage.get_token_health().get("spotify_listen", {})
 
     def _stat(kind: str, name: str) -> dict:
         return stats.get(f"{kind}:{name}", {})
@@ -2888,6 +3044,15 @@ def api_pipeline_overview():
             "configured": storage.has_apple_configured(cfg),
             "enabled": cfg.get("source_mode", "apple_music") in ("apple_music", "both", "all"),
             "stat": _stat("source", "apple_music"),
+        },
+        {
+            "id": "spotify",
+            "name": "Spotify",
+            "mode": "poll",
+            "configured": bool(cfg.get("spotify_listen_tokens")),
+            "enabled": cfg.get("spotify_listen") == "1",
+            "stat": _stat("source", "spotify"),
+            "note": "" if spotify_health.get("ok", True) or not storage.has_spotify_listen_configured(cfg) else spotify_health.get("message", ""),
         },
         {
             "id": "ytmusic",
@@ -3452,6 +3617,26 @@ def _poll_ytmusic(cfg: dict) -> int:
     return _handle_results(results)
 
 
+def _poll_spotify(cfg: dict) -> int:
+    added: list[int] = []
+    try:
+        checked = _spotify_listener.poll(
+            cfg, lambda items: added.append(_feed_tracker("spotify", items, cfg)), lambda items: added.append(_scrobble_items(items, cfg, spotify=False))
+        )
+    except spotlisten.Busy as exc:
+        log.info("%s", exc)
+        return 0
+    except spotlisten.Problem as exc:
+        storage.set_token_health("spotify_listen", False, str(exc))
+        if isinstance(exc, spotlisten.SignedOut):
+            sources.send_expiry_alert(cfg.get("notify_webhook_url", ""), "Spotify listening", str(exc))
+        raise
+    if checked and not storage.get_token_health().get("spotify_listen", {}).get("ok"):
+        storage.set_token_health("spotify_listen", True, "Connected")
+        storage.record_endpoint_stat("source", "spotify", status="active", detail="Connected")
+    return sum(added)
+
+
 def _active_pollers(cfg: dict) -> list[tuple[str, object]]:
     mode = cfg.get("source_mode", "apple_music")
     jobs: list[tuple[str, object]] = []
@@ -3467,6 +3652,8 @@ def _active_pollers(cfg: dict) -> list[tuple[str, object]]:
         jobs.append(("jellyfin", _poll_jellyfin))
     if storage.has_ytmusic_configured(cfg):
         jobs.append(("ytmusic", _poll_ytmusic))
+    if storage.has_spotify_listen_configured(cfg):
+        jobs.append(("spotify", _poll_spotify))
     if storage.has_subsonic_configured(cfg):
         jobs.append(("subsonic", _poll_subsonic))
     return jobs

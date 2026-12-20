@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ {'artist': 'Artist', 'album': 'Album', 'song': 'Song'}[kind] }} — {{ app_name }}{% endblock %}
+
+{% block content %}
+<div id="page" class="space-y-8" aria-live="polite" aria-busy="true"><p class="text-ink-2 py-16 text-center">Loading…</p></div>
+
+<script>
+const { esc, art, artistArt, number, json, ago, musicLink, heart, sourceName } = NH;
+const kind = '{{ kind }}';
+const page = document.getElementById('page');
+const q = new URLSearchParams(location.search);
+const plays = (n) => `${number(n)} ${n === 1 ? 'play' : 'plays'}`;
+const day = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const time = (min) => (min < 120 ? `${number(min)} min` : `${number(Math.round(min / 60))} hr`);
+
+function bars(values, label) {
+  const top = Math.max(1, ...values.map((v) => v.plays));
+  return `<div class="card p-5"><div class="flex items-end gap-1.5 h-32" role="img" aria-label="${esc(label)}">${values.map((v) => `<div class="flex-1 min-w-0 rounded-t-[4px] ${v.plays ? 'bg-accent' : 'bg-fill-2'}" style="height:${Math.max(2, (v.plays / top) * 100)}%" title="${esc(v.title)}: ${plays(v.plays)}"></div>`).join('')}</div>
+    <div class="flex gap-1.5 mt-2">${values.map((v) => `<span class="flex-1 min-w-0 flex justify-center whitespace-nowrap text-[10px] sm:text-[11px] text-ink-2">${esc(v.short)}</span>`).join('')}</div></div>`;
+}
+
+function history12(it) {
+  const now = new Date();
+  return Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return { plays: it.months[key] || 0, short: d.toLocaleDateString(undefined, { month: 'short' }), title: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) };
+  });
+}
+
+function years(it) {
+  const found = Object.keys(it.years).map(Number);
+  const first = Math.max(Math.min(...found), new Date().getFullYear() - 14);
+  return Array.from({ length: Math.max(1, new Date().getFullYear() - first + 1) }, (_, i) => ({ plays: it.years[first + i] || 0, short: innerWidth < 640 ? '’' + String(first + i).slice(2) : String(first + i), title: String(first + i) }));
+}
+
+function songRow(t, i) {
+  return `<div class="row !py-0 !pr-2"><a href="${esc(musicLink('song', t))}" class="flex flex-1 min-w-0 items-center gap-3 py-2.5">
+    <span class="w-6 text-right text-[13px] font-semibold text-ink-3 tabular shrink-0">${i + 1}</span>
+    <img src="${esc(art(t))}" alt="" loading="lazy" class="artwork w-11 h-11 rounded-[6px]">
+    <span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(t.track)}</span>${kind === 'artist' && t.album ? `<span class="block text-[13px] text-ink-2 truncate">${esc(t.album)}</span>` : ''}</span>
+    <span class="text-[13px] text-ink-2 tabular shrink-0">${plays(t.plays)}</span></a>${heart(t)}</div>`;
+}
+
+const section = (title, body) => `<section><h2 class="title-2 mb-3">${title}</h2>${body}</section>`;
+const tile = (label, value) => `<div class="card p-4"><p class="text-[13px] text-ink-2">${label}</p><p class="text-[22px] leading-tight font-bold mt-1 truncate">${value}</p></div>`;
+
+function shortList(rows, make, id) {
+  const extra = rows.length > 8;
+  return `<div class="list" id="${id}">${rows.map((r, i) => make(r, i).replace('class="row', `class="${i >= 8 ? 'hidden ' : ''}row`)).join('')}</div>${extra ? `<div class="flex justify-center mt-3"><button type="button" class="btn-secondary" data-all="${id}">Show All</button></div>` : ''}`;
+}
+
+(async () => {
+  const d = await json(`/api/music/${kind}?` + new URLSearchParams({ artist: q.get('artist') || '', name: q.get('name') || '' }));
+  page.removeAttribute('aria-busy');
+  if (!d.ok) {
+    page.innerHTML = `<div class="card p-10 text-center"><p class="font-semibold">Not Played Yet</p><p class="text-[14px] text-ink-2 mt-1">It shows up here after you play it.</p><a href="/charts" class="btn-secondary mt-5">See Charts</a></div>`;
+    return;
+  }
+  const it = d.item;
+  const title = kind === 'artist' ? it.artist : kind === 'album' ? it.album : it.track;
+  document.title = `${title} — {{ app_name }}`;
+  const picture = kind === 'artist' ? `<img src="${esc(artistArt(it))}" alt="" class="w-36 h-36 sm:w-44 sm:h-44 rounded-full object-cover bg-fill shadow-xl shrink-0">`
+    : `<img src="${esc(art({ ...it, track: it.track || it.album }))}" alt="" class="artwork w-36 h-36 sm:w-44 sm:h-44 shadow-xl">`;
+  const under = [];
+  if (kind !== 'artist') under.push(`<a href="${esc(musicLink('artist', it))}" class="text-accent">${esc(it.artist)}</a>`);
+  if (kind === 'song' && it.album) under.push(`<a href="${esc(musicLink('album', it))}" class="text-ink-2">${esc(it.album)}</a>`);
+  page.innerHTML = `
+    <header class="flex flex-col sm:flex-row items-center sm:items-end gap-5 text-center sm:text-left">
+      ${picture}
+      <div class="min-w-0 max-w-full flex-1">
+        <p class="text-[13px] font-semibold text-ink-2">${kind[0].toUpperCase() + kind.slice(1)}</p>
+        <h1 class="large-title break-words">${esc(title)}</h1>
+        ${under.length ? `<p class="mt-1 text-[17px] break-words">${under.join('<span class="text-ink-3"> · </span>')}</p>` : ''}
+        <div class="mt-3 flex items-center justify-center sm:justify-start gap-2">${kind === 'song' ? heart(it, '-ml-2') : ''}<a class="btn-secondary" href="/scrobbles?q=${encodeURIComponent(title)}">See Scrobbles</a></div>
+      </div>
+    </header>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular">
+      ${tile('Plays', number(it.plays))}${tile('Listening time', time(it.minutes))}${tile(`Rank among your ${kind === 'artist' ? 'artists' : kind === 'album' ? 'albums' : 'songs'}`, '#' + number(it.rank))}${tile('First played', day(it.first))}
+    </div>
+    ${section('Last 12 Months', bars(history12(it), 'Plays in each of the last 12 months'))}
+    ${Object.keys(it.years).length > 1 ? section('Every Year', bars(years(it), 'Plays in each year')) : ''}
+    ${it.songs.length ? section(kind === 'album' ? 'Songs You Played' : 'Top Songs', shortList(it.songs, songRow, 'songs')) : ''}
+    ${it.albums.length ? section('Albums', `<div class="grid grid-cols-2 sm:grid-cols-4 gap-4">${it.albums.slice(0, 12).map((a) => `<a href="${esc(musicLink('album', a))}" class="block min-w-0"><img src="${esc(art({ ...a, track: a.track }))}" alt="" loading="lazy" class="artwork w-full aspect-square"><span class="block mt-2 font-medium text-[15px] truncate">${esc(a.album)}</span><span class="block text-[13px] text-ink-2">${plays(a.plays)}</span></a>`).join('')}</div>`) : ''}
+    ${section('Recent Plays', `<div class="list">${it.recent.map((p) => `<div class="row"><span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(p.track)}</span><span class="block text-[13px] text-ink-2 truncate">${esc(sourceName(p.source))}</span></span><span class="text-[13px] text-ink-2 shrink-0">${esc(ago(p.played_at))}</span></div>`).join('')}</div>`)}`;
+  page.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
+    document.getElementById(b.dataset.all).querySelectorAll('.hidden').forEach((r) => r.classList.remove('hidden'));
+    b.parentElement.remove();
+  }));
+})();
+</script>
+{% endblock %}

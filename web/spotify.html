@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Finish Connecting Spotify — Nowheard</title>
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body class="min-h-screen flex items-center justify-center bg-bg text-ink px-6 py-14">
+  <main class="w-full max-w-[420px] text-center space-y-6">
+    <img src="/logo.svg" alt="" aria-hidden="true" class="w-16 h-16 object-contain mx-auto">
+    <div>
+      <h1 id="title" class="large-title">One More Step</h1>
+      <p id="text" class="subhead mt-2"></p>
+    </div>
+    <a id="go" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px] hidden">Continue</a>
+    <p id="warn" class="text-[13px] text-ink-2 hidden">Only continue if this is your own server and you started this. Nowheard.pages.dev doesn't save anything.</p>
+  </main>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const q = new URLSearchParams(location.search);
+      const state = q.get('state') || '';
+      history.replaceState(null, '', location.pathname);
+      let home = null;
+      try {
+        const raw = state.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const u = new URL(decodeURIComponent(escape(atob(raw))));
+        if (/^https?:$/.test(u.protocol) && u.pathname.endsWith('/api/spotify/callback') && !u.username && !u.search && !u.hash) home = u;
+      } catch (e) {}
+      if (!home) {
+        $('title').textContent = 'Nothing to Finish';
+        $('text').textContent = 'Open the Setup Guide on your Nowheard server and connect Spotify from there.';
+        return;
+      }
+      $('text').textContent = `Spotify is ready. Go back to your Nowheard server at ${home.host} to finish.`;
+      const next = new URLSearchParams({ state });
+      if (q.get('code')) next.set('code', q.get('code'));
+      if (q.get('error')) next.set('error', q.get('error'));
+      $('go').href = `${home.href}?${next}`;
+      $('go').classList.remove('hidden');
+      $('warn').classList.remove('hidden');
+    })();
+  </script>
+</body>
+</html>

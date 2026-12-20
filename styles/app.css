@@ -321,6 +321,14 @@
     filter: none;
   }
 
+  .heart {
+    @apply inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-full text-ink-3 transition-colors;
+  }
+  .heart:hover { @apply bg-fill; }
+  .heart svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+  .heart[aria-pressed="true"] { @apply text-accent; }
+  .heart[aria-pressed="true"] svg { fill: currentColor; }
+
   .segmented {
     display: inline-flex;
     padding: 2px;

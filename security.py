@@ -28,6 +28,7 @@ SENSITIVE_KEYS = frozenset(
         "listenbrainz_token",
         "ytmusic_cookie",
         "tidal_tokens",
+        "spotify_listen_tokens",
         "webhook_token",
         "badge_token",
         "notify_webhook_url",

@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Charts — {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <header>
+    <h1 class="large-title">Charts</h1>
+    <p id="subtitle" class="subhead mt-1 tabular">&nbsp;</p>
+  </header>
+  <div class="flex flex-wrap items-center gap-3">
+    <div class="segmented" id="kinds" role="group" aria-label="What to show">
+      <button type="button" data-kind="artist" aria-pressed="false">Artists</button>
+      <button type="button" data-kind="album" aria-pressed="false">Albums</button>
+      <button type="button" data-kind="song" aria-pressed="false">Songs</button>
+      <button type="button" data-kind="loved" aria-pressed="false">Loved</button>
+    </div>
+    <select id="range" class="field !w-auto" aria-label="Time range">
+      <option value="7d">Last 7 days</option>
+      <option value="30d">Last 30 days</option>
+      <option value="365d">Last year</option>
+      <option value="all">All time</option>
+    </select>
+  </div>
+  <label class="relative block">
+    <span class="sr-only">Search</span>
+    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>
+    <input id="search" type="search" class="field !pl-9" placeholder="Search" autocomplete="off">
+  </label>
+  <div id="list" aria-live="polite"></div>
+  <div class="flex justify-center"><button type="button" id="more" class="btn-secondary hidden">Show More</button></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const { esc, art, artistArt, number, json, musicLink, heart } = NH;
+const start = new URLSearchParams(location.search);
+const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
+let kind = pick(start.get('show'), ['artist', 'album', 'song', 'loved'], 'artist');
+let range = pick(start.get('range'), ['7d', '30d', '365d', 'all'], 'all');
+let query = start.get('q') || '';
+let items = [];
+let total = 0;
+let asked = 0;
+const WORDS = { artist: ['artist', 'artists'], album: ['album', 'albums'], song: ['song', 'songs'], loved: ['loved song', 'loved songs'] };
+const plays = (n) => `${number(n)} ${n === 1 ? 'play' : 'plays'}`;
+
+function row(it, i) {
+  const what = kind === 'loved' ? 'song' : kind;
+  const picture = what === 'artist' ? `<img src="${esc(artistArt(it))}" alt="" loading="lazy" class="w-12 h-12 rounded-full object-cover bg-fill shrink-0">`
+    : `<img src="${esc(art({ ...it, track: it.track || it.album }))}" alt="" loading="lazy" class="artwork w-12 h-12 rounded-[8px]">`;
+  const title = what === 'artist' ? it.artist : what === 'album' ? it.album : it.track;
+  return `<div class="row !py-0 !pr-2">
+    <a href="${esc(musicLink(what, it))}" class="flex flex-1 min-w-0 items-center gap-3 py-2.5">
+      ${kind === 'loved' ? '' : `<span class="w-8 text-right text-[13px] font-semibold text-ink-3 tabular shrink-0">${number(i + 1)}</span>`}
+      ${picture}
+      <span class="flex-1 min-w-0"><span class="block font-medium truncate">${esc(title)}</span>${what === 'artist' ? '' : `<span class="block text-[13px] text-ink-2 truncate">${esc(it.artist)}</span>`}</span>
+      <span class="text-[13px] text-ink-2 tabular shrink-0">${plays(it.plays)}</span>
+    </a>${what === 'song' ? heart(it) : '<span class="w-2"></span>'}
+  </div>`;
+}
+
+function controls() {
+  $('kinds').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
+  $('range').classList.toggle('hidden', kind === 'loved');
+  $('range').value = range;
+}
+
+function render() {
+  $('subtitle').textContent = `${number(total)} ${WORDS[kind][total === 1 ? 0 : 1]}`;
+  const empty = query ? ['No Results', 'Try a different search.'] : kind === 'loved' ? ['No Loved Songs Yet', 'Press the heart next to a song to keep it here.'] : ['Nothing Here Yet', 'Play something, or choose a longer time.'];
+  $('list').innerHTML = items.length ? `<div class="list">${items.map(row).join('')}</div>` : `<div class="card p-10 text-center"><p class="font-semibold">${empty[0]}</p><p class="text-[14px] text-ink-2 mt-1">${empty[1]}</p></div>`;
+  $('more').classList.toggle('hidden', items.length >= total);
+}
+
+async function load(append = false) {
+  const turn = ++asked;
+  controls();
+  $('list').setAttribute('aria-busy', 'true');
+  if (!items.length) $('list').innerHTML = '<p class="text-ink-2 py-16 text-center">Loading…</p>';
+  const q = new URLSearchParams({ range, q: query, limit: 50, offset: append ? items.length : 0 });
+  const d = await json(`/api/charts/${kind}?` + q);
+  if (turn !== asked) return;
+  items = append ? items.concat(d.items || []) : (d.items || []);
+  total = d.total || 0;
+  $('list').removeAttribute('aria-busy');
+  render();
+}
+
+function change() {
+  const q = new URLSearchParams({ show: kind });
+  if (kind !== 'loved') q.set('range', range);
+  if (query) q.set('q', query);
+  history.replaceState(null, '', '?' + q);
+  load();
+}
+
+$('search').value = query;
+$('kinds').addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; items = []; change(); } });
+$('range').addEventListener('change', () => { range = $('range').value; change(); });
+let timer;
+$('search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { query = $('search').value.trim(); change(); }, 220); });
+$('more').addEventListener('click', () => load(true));
+load();
+</script>
+{% endblock %}

@@ -57,6 +57,9 @@ Nowheard solves this cleanly: it runs headless on any `amd64` or `arm64` Docker 
 | **Built-in Ad Blocking** | Bundles **uBlock Origin Lite (MV3)** in the container image alongside Spotify network-level route blocking and an automatic ad-wait fallback. |
 | **Headless Apple Music** | Polls Apple Music cloud history (`GET /v1/me/recent/played/tracks`) across iPhone, iPad, HomePod, Apple TV, Mac, Android, and Web — no Mac required. |
 | **YouTube Music, Any Device** | Reads your YouTube Music history every few seconds while you listen, so plays on iPhone, Android, TVs, and speakers count too. Works out when each song started, leaves out songs you skipped, catches up after downtime, and doesn't count a play twice if Web Scrobbler or Pano Scrobbler also sends it. Unofficial, so you may need to sign in again now and then. A song on repeat counts once. |
+| **Spotify, No Extra Server** | Scrobble what you play in the Spotify app on any device, without Last.fm or ListenBrainz in between. Uses Spotify's official sign-in. Skipped songs don't count, and plays missed during downtime are filled in from Spotify's recent history. Someone with Spotify Premium makes one free Spotify app, and up to five people can share it. |
+| **Works With Last.fm Apps** | Apps that let you enter their own Last.fm, GNU FM, or Libre.fm address can send plays straight to Nowheard at `/2.0/`. Now playing, batches, and loved songs work too. |
+| **Charts & Loved Songs** | See every artist, album, and song you've played, with a page for each one: plays, listening time, rank, and history by month and year. Press the heart to keep a song in Loved. If Last.fm is connected, it's loved there too. |
 | **Apple Music → Last.fm Scrobbler** | Optional built-in Last.fm API 2.0 scrobbler with 1-click OAuth and three layers of anti-duplicate & anti-loop protection (local dedupe log, 15-minute poll suppression, and live check against your recent Last.fm history before scrobbling). |
 | **One-Click MusicKit Auth** | Authorize via official Apple MusicKit JS at [nowheard.pages.dev](https://nowheard.pages.dev/connect) with zero Apple Developer account required, or bring your own `.p8` MusicKit key. |
 | **Works With Any Last.fm Source** | Not limited to Apple Music — any platform or player that scrobbles to Last.fm (YouTube Music, Tidal, Qobuz, SoundCloud, Plex / Plexamp, Jellyfin, Navidrome, Deezer, Bandcamp, Amazon Music, and more) syncs automatically with live Now Playing and recent-scrobble catch-up, plus `POST /api/scrobble` for iOS Shortcuts and scripts. |
@@ -197,6 +200,32 @@ If you listen on **YouTube Music, Tidal, Qobuz, SoundCloud, Plex / Plexamp, Jell
 
 1. If you have a Last.fm Pro API key, set **Listening Source** to **Last.fm** (or **All Enabled**), enter your **Last.fm Pro API Key** and **Username**, click **Save Settings**, and run **Test Last.fm**.
 2. **Scrobbling Apple Music plays to Last.fm (zero dual scrobbles):** Enter your Last.fm **API Key** and **Shared Secret**, save, then click **Connect Last.fm Scrobbler**. Built-in duplicate and loop protection checks both Nowheard's local scrobble log and your last 5 tracks on Last.fm before scrobbling, so external scrobblers never create duplicates and outbound scrobbles never loop back into your Spotify queue.
+
+### Spotify
+
+1. Open [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) with a Spotify Premium account and create an app.
+2. Under **Redirect URIs**, add the address shown in Nowheard's **Setup Guide**. Tick **Web API** and save.
+3. Under **User Management**, add the email of each Spotify account that will use it. Free accounts are fine, up to five in total.
+4. Copy the **Client ID** into Nowheard's **Setup Guide → Spotify** and press **Sign In**.
+
+Everyone on the server can use the same Client ID once an admin has saved it, and each person signs in with their own Spotify account. Nothing played before connecting is scrobbled. Podcasts, private sessions, and local files may not appear, because Spotify doesn't always share them.
+
+If your server has no https address, Spotify sends you to `nowheard.pages.dev/spotify` first. That page shows your server's address and takes you back when you press **Continue**. It doesn't save anything.
+
+If Spotify is already connected to your Last.fm or ListenBrainz account, turn that off there, or don't send to the same account from Nowheard, so plays aren't counted twice.
+
+### Apps made for Last.fm
+
+Use these in any app that lets you enter its own Last.fm, GNU FM, or Libre.fm address. If the app offers ListenBrainz with a custom address, use that instead; both work.
+
+| Setting | Value |
+| :--- | :--- |
+| Address | `https://your-nowheard-url/2.0/` |
+| Username | Your Nowheard username |
+| Password | Your token from **Setup Guide → Other Apps** (your Nowheard password also works in newer apps) |
+| API key and secret | Anything, if the app asks |
+
+Some phone apps only accept `https` addresses. Apps that ask for a sign-in page can use `https://your-nowheard-url/api/auth/`, and older ones can use `https://your-nowheard-url/?hs=true`.
 
 ### YouTube Music
 

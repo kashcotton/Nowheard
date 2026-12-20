@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Connect an App — {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="max-w-[420px] mx-auto pt-10 text-center space-y-6">
+  <img src="{{ url_for('static', filename='logo.svg') }}" alt="" aria-hidden="true" class="w-16 h-16 object-contain mx-auto">
+  {% if state == 'ask' %}
+  <div>
+    <h1 class="large-title">Connect This App?</h1>
+    <p class="subhead mt-2">It can add scrobbles as {{ current_user.username }}, love songs, and read your history.</p>
+    {% if where %}<p class="subhead mt-2">You'll go back to <strong class="text-ink break-all">{{ where }}</strong>. Only continue if you started this.</p>{% else %}<p class="subhead mt-2">Only continue if you started this.</p>{% endif %}
+  </div>
+  <form method="POST" action="/api/auth" class="space-y-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="cb" value="{{ callback }}">
+    <button type="submit" class="btn-accent w-full !min-h-[50px] !text-[17px] !rounded-[14px]">Connect</button>
+    <a href="/" class="btn-plain">Cancel</a>
+  </form>
+  {% elif state == 'done' %}
+  <div><h1 class="large-title">Connected</h1><p class="subhead mt-2">Go back to your app and continue there.</p></div>
+  {% else %}
+  <div><h1 class="large-title">This Link Has Expired</h1><p class="subhead mt-2">Go back to your app and try signing in again.</p></div>
+  {% endif %}
+</div>
+{% endblock %}
