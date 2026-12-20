@@ -261,6 +261,12 @@ def sync_now(transfer_id: int) -> None:
     resume(transfer_id)
 
 
+def keep_signed_in() -> None:
+    youtube = available().get("ytmusic")
+    if youtube and youtube.connected():
+        youtube.renew()
+
+
 def sync_due() -> None:
     if working():
         return

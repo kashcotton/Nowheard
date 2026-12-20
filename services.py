@@ -487,6 +487,10 @@ class AppleMusic(Service):
                 raise ServiceProblem(f"Apple Music couldn't add the songs (error {r.status_code}).")
 
 
+YT_ACCOUNTS = "https://accounts.youtube.com"
+YT_SHORT_LIVED = ("__Secure-1PSIDTS", "__Secure-3PSIDTS", "SIDCC", "__Secure-1PSIDCC", "__Secure-3PSIDCC")
+
+
 class YouTubeMusic(Service):
     key = "ytmusic"
     name = "YouTube Music"
@@ -498,6 +502,8 @@ class YouTubeMusic(Service):
         self._client: Any = None
         self._using: tuple[str, str, str, str] = ("", "", "", "")
         self._renewed = float("-inf")
+        self._renew_next = float("-inf")
+        self._renewing = threading.Lock()
         self._lock = threading.Lock()
 
     @staticmethod
@@ -534,7 +540,73 @@ class YouTubeMusic(Service):
             storage.set_config("ytmusic_user", user)
             storage.set_config("ytmusic_brand", brand)
             storage.set_config("ytmusic_cookie", cookie)
+        self._renew_next = float("-inf")
+        self.renew()
         return f"{name} ({handle})" if handle else name
+
+    @staticmethod
+    def _merged(cookie: str, fresh: dict[str, str]) -> str:
+        parts = [p.strip().partition("=") for p in cookie.split(";") if p.strip()]
+        names = {name for name, _, _ in parts}
+        kept = [f"{name}={fresh.get(name, value)}" for name, _, value in parts]
+        return "; ".join(kept + [f"{name}={fresh[name]}" for name in YT_SHORT_LIVED if name in fresh and name not in names])
+
+    def renew(self) -> bool:
+        if time.monotonic() < self._renew_next or not self._renewing.acquire(blocking=False):
+            return False
+        try:
+            before = self._saved()
+            if "__Secure-1PSIDTS=" not in before[0]:
+                return False
+            self._renew_next = time.monotonic() + 600
+            fresh: dict[str, str] = {}
+            try:
+                wait = self._ask_for_new(before[0], fresh)
+                self._renew_next = time.monotonic() + wait
+            except (requests.RequestException, ServiceProblem, ValueError) as exc:
+                log.info("YouTube Music didn't renew the sign-in: %s", exc if isinstance(exc, ServiceProblem) else type(exc).__name__)
+            if not fresh:
+                return False
+            with self._lock:
+                saved, user, brand, account = self._saved()
+                if (user, brand, account) != before[1:] or self._lasting(saved) != self._lasting(before[0]):
+                    return False
+                renewed = self._merged(saved, fresh)
+                if renewed != saved:
+                    storage.set_config("ytmusic_cookie", renewed)
+                    self._client, self._using = self._open(renewed, user, brand), (renewed, user, brand, account)
+            return "__Secure-1PSIDTS" in fresh
+        finally:
+            self._renewing.release()
+
+    @staticmethod
+    def _lasting(cookie: str) -> set[str]:
+        return {p.strip() for p in cookie.split(";") if p.strip().partition("=")[0] in ("SID", "__Secure-1PSID", "__Secure-3PSID", "__Secure-3PAPISID")}
+
+    def _ask_for_new(self, cookie: str, fresh: dict[str, str]) -> float:
+        from ytmusicapi.constants import USER_AGENT
+
+        def ask(method: str, path: str, **more: Any) -> Any:
+            headers = {"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9", "Cookie": self._merged(cookie, fresh), **more.pop("headers", {})}
+            r = requests.request(method, YT_ACCOUNTS + path, headers=headers, timeout=10, allow_redirects=False, **more)
+            for c in r.cookies:
+                if c.value and c.value != "EXPIRED" and c.domain.lstrip(".") == "youtube.com":
+                    fresh[c.name] = c.value
+            if r.status_code != 200:
+                raise ServiceProblem(f"Google answered {r.status_code}")
+            return r
+
+        page = ask("GET", "/RotateCookiesPage", params={"origin": "https://www.youtube.com", "yt_pid": "1"}).text
+        found = re.search(r"init\('(-?\d+)'(?:\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+))?", page)
+        if not found:
+            raise ServiceProblem("Google's page has changed")
+        first, third, fourth = (int(float(found[i] or 0)) or None for i in (2, 3, 4))
+        answer = ask(
+            "POST", "/RotateCookies", data=json.dumps([first, found[1], third, fourth]),
+            headers={"Content-Type": "application/json", "Origin": YT_ACCOUNTS, "Referer": f"{YT_ACCOUNTS}/RotateCookiesPage"},
+        ).text
+        wait = re.search(r"\[\[\s*\"[^\"]*\"\s*,\s*(\d+)", answer)
+        return min(1800, max(240, int(wait[1]))) if wait else 600
 
     def sign_out(self) -> None:
         with self._lock:
@@ -586,8 +658,7 @@ class YouTubeMusic(Service):
             saved, user, brand, account = self._saved()
             if not saved or yt is not self._client or (saved, user, brand, account) != self._using:
                 return
-            parts = [p.strip().partition("=") for p in saved.split(";") if p.strip()]
-            renewed = "; ".join(f"{name}={fresh.get(name, value)}" for name, _, value in parts)
+            renewed = self._merged(saved, fresh)
             if renewed != saved:
                 storage.set_config("ytmusic_cookie", renewed)
                 self._client, self._using = self._open(renewed, user, brand), (renewed, user, brand, account)

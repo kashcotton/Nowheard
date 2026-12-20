@@ -263,10 +263,11 @@ function connectCard(s) {
       {% if not hosted %}+ `<div class="row text-[14px] text-ink-2"><details class="w-full" ${ok ? 'open' : ''}><summary class="cursor-pointer text-ink">Connect without the extension</summary><div class="space-y-3 w-full pt-3">
         <p>YouTube Music has no sign-in for other apps, so you copy yours from a computer browser. Watch history has to be on in your Google account.</p>
         <ol class="pl-5 list-decimal space-y-1.5">
-          <li>Open <a class="text-accent" href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com</a> in Chrome or Edge and sign in. If you use a brand account or a second channel, switch to it first.</li>
+          <li>On a computer, open a <b class="text-ink">private or incognito window</b> in Firefox, Chrome, or Edge. Go to <a class="text-accent" href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com</a> and sign in. If you use a brand account or a second channel, switch to it first.</li>
           <li>Press F12 (on a Mac, Option+Command+I) and choose the <b class="text-ink">Network</b> tab.</li>
           <li>Click <b class="text-ink">Library</b> in YouTube Music, then type <b class="text-ink">browse</b> in the Network tab's filter box.</li>
           <li>Right-click a <b class="text-ink">browse</b> line, choose <b class="text-ink">Copy</b>, then <b class="text-ink">Copy as cURL</b>, and paste it here.</li>
+          <li>Once Nowheard says it's connected, close the private window without signing out. If you keep using it, YouTube can sign Nowheard out.</li>
         </ol>
         <textarea id="yt_sign_in" rows="3" aria-label="Your YouTube Music sign-in" class="field font-mono !text-[13px]" placeholder="${isConnected('ytmusic') ? 'Saved. Paste again only if it stops working.' : 'Paste here'}" autocomplete="off" spellcheck="false"></textarea>
         <p class="text-[13px]">This works like your password. It's stored encrypted on your server.</p>

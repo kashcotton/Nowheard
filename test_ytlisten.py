@@ -9,6 +9,7 @@ import pipeline
 import services
 import sources
 import storage
+import transfer
 import ytlisten
 from test_import import StorageCase
 
@@ -236,6 +237,85 @@ class SignInTests(StorageCase):
             youtube._keep_signed_in(youtube._yt())
             self.assertEqual(opened.call_args.args[2], "12345678")
         self.assertEqual(storage.get_config("ytmusic_cookie"), "SID=1; __Secure-3PAPISID=k; SIDCC=new")
+
+    COOKIE = "SID=1; __Secure-3PAPISID=k; __Secure-1PSIDTS=old; SIDCC=old"
+
+    def google(self, *answers):
+        self.asked = []
+        left = list(answers)
+
+        def request(method, url, headers, timeout, allow_redirects, **more):
+            self.assertTrue(url.startswith("https://accounts.youtube.com/"))
+            self.assertFalse(allow_redirects)
+            self.asked.append((method, url.rsplit("/", 1)[1], headers["Cookie"], more.get("data")))
+            status, text, fresh = left.pop(0)
+            return SimpleNamespace(status_code=status, text=text, cookies=[SimpleNamespace(name=n, value=v, domain=d) for n, v, d in fresh])
+
+        return patch("services.requests.request", request)
+
+    PAGE = (200, "<script>init('-123', 0.0, 1.0, 0.0, 600.0)</script>", [])
+    DONE = (200, ")]}'\n[[\"identity.hfcr\",600],[\"di\",9]]", [("__Secure-1PSIDTS", "new", ".youtube.com"), ("__Secure-3PSIDTS", "new3", ".youtube.com"), ("NID", "x", ".google.com"), ("SIDCC", "EXPIRED", ".youtube.com")])
+
+    def test_the_sign_in_is_renewed_and_saved(self):
+        youtube = services.YouTubeMusic()
+        storage.set_config("ytmusic_cookie", self.COOKIE)
+        with self.google(self.PAGE, self.DONE):
+            self.assertTrue(youtube.renew())
+            self.assertFalse(youtube.renew())
+        self.assertEqual([(m, p.split("?")[0], d) for m, p, _, d in self.asked], [("GET", "RotateCookiesPage", None), ("POST", "RotateCookies", '[null, "-123", 1, null]')])
+        kept = storage.get_config("ytmusic_cookie")
+        self.assertEqual(kept, "SID=1; __Secure-3PAPISID=k; __Secure-1PSIDTS=new; SIDCC=old; __Secure-3PSIDTS=new3")
+        self.assertIn("__Secure-1PSIDTS=new;", youtube._yt().base_headers["cookie"])
+        youtube._renew_next = 0
+        with self.google(self.PAGE, self.DONE):
+            youtube.renew()
+        self.assertIn("__Secure-1PSIDTS=new;", self.asked[0][2])
+
+    def test_renewed_right_after_signing_in(self):
+        youtube = services.YouTubeMusic()
+        with self.google(self.PAGE, self.DONE), patch("ytmusicapi.YTMusic.get_account_info", lambda yt: {"accountName": "Ben"}):
+            self.assertEqual(youtube.sign_in(f"cookie: {self.COOKIE}"), "Ben")
+        self.assertIn("__Secure-1PSIDTS=new;", storage.get_config("ytmusic_cookie"))
+
+    def test_trouble_renewing_never_breaks_the_sign_in(self):
+        for answers in ([(401, "", [])], [(200, "something else", [])], [self.PAGE, (429, "", [])]):
+            youtube = services.YouTubeMusic()
+            storage.set_config("ytmusic_cookie", self.COOKIE)
+            with self.google(*answers):
+                self.assertFalse(youtube.renew())
+            self.assertEqual(storage.get_config("ytmusic_cookie"), self.COOKIE)
+        youtube = services.YouTubeMusic()
+        with patch("services.requests.request", side_effect=services.requests.ConnectionError("offline")):
+            self.assertFalse(youtube.renew())
+        self.assertEqual(storage.get_config("ytmusic_cookie"), self.COOKIE)
+        early = (200, self.PAGE[1], [("__Secure-1PSIDTS", "early", ".youtube.com")])
+        youtube = services.YouTubeMusic()
+        with self.google(early, (500, "", [])):
+            youtube.renew()
+        self.assertIn("__Secure-1PSIDTS=early;", storage.get_config("ytmusic_cookie"))
+
+    def test_signing_in_again_while_renewing_keeps_the_new_sign_in(self):
+        youtube = services.YouTubeMusic()
+        storage.set_config("ytmusic_cookie", self.COOKIE)
+        other = self.COOKIE.replace("SID=1", "SID=2")
+        real = youtube._ask_for_new
+
+        def meanwhile(cookie, fresh):
+            storage.set_config("ytmusic_cookie", other)
+            return real(cookie, fresh)
+
+        with self.google(self.PAGE, self.DONE), patch.object(youtube, "_ask_for_new", meanwhile):
+            self.assertFalse(youtube.renew())
+        self.assertEqual(storage.get_config("ytmusic_cookie"), other)
+
+    def test_everyone_connected_is_kept_signed_in(self):
+        youtube = services.YouTubeMusic()
+        with patch.object(transfer, "available", lambda: {"ytmusic": youtube}), patch.object(youtube, "renew") as renew:
+            transfer.keep_signed_in()
+            renew.assert_not_called()
+            storage.set_config("ytmusic_cookie", self.COOKIE)
+            transfer.keep_signed_in()
+            renew.assert_called_once()
 
     def test_brand_account_is_used_for_every_request(self):
         youtube = services.YouTubeMusic()

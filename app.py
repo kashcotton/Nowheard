@@ -4422,6 +4422,12 @@ def _for_everyone(work, what: str) -> None:
             log.warning("%s: %s", what, exc)
 
 
+def stay_signed_in_loop() -> None:
+    while True:
+        _for_everyone(transfer.keep_signed_in, "Couldn't renew a YouTube Music sign-in")
+        time.sleep(60)
+
+
 def transfer_sync_loop() -> None:
     while True:
         time.sleep(300)
@@ -4466,6 +4472,7 @@ def start_background_workers() -> None:
         else:
             threading.Thread(target=player_desk_loop, daemon=True, name="players").start()
             threading.Thread(target=playlist_sync_loop, daemon=True, name="playlists").start()
+            threading.Thread(target=stay_signed_in_loop, daemon=True, name="stay-signed-in").start()
         threading.Thread(target=transfer_sync_loop, daemon=True, name="transfer-sync").start()
         _for_everyone(importer.continue_after_restart, "Couldn't continue an import")
         _for_everyone(transfer.continue_after_restart, "Couldn't continue a transfer")
