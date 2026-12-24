@@ -1,6 +1,6 @@
 # Nowheard
 
-> Keep Spotify's social features without using Spotify. Self-hosted open-source music bridge and multi-scrobble hub for people who listen on Apple Music, YouTube Music, Plex, Jellyfin, Navidrome / Subsonic, WebScrobbler, ListenBrainz / Koito, or Last.fm — but still want Spotify Blends, Discord, Instagram, and Tunesimo because everyone and everything uses Spotify. No Spotify Premium and no 24/7 Mac required.
+> Keep Spotify's social features without using Spotify. Self-hosted open-source music bridge and multi-scrobble hub for people who listen on Apple Music, YouTube Music, Plex, Jellyfin, Navidrome / Subsonic, WebScrobbler, ListenBrainz / Koito, or Last.fm — but still want Spotify Blends, Discord, Instagram, and Tunesimo because everyone and everything uses Spotify. No Spotify Premium and no 24/7 Mac required. From December 30, 2026, anyone can sign up and use Nowheard online with no server of their own.
 
 ## Overview
 
